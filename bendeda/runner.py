@@ -262,6 +262,11 @@ def up(spec: AgentSpec, run=None, wait=None) -> list[str]:
     run = run or _run
     network, egress, proxy, connect, _agent = plan(spec)
     wait = wait or _wait_for_proxy
+    # The event log's directory is a bind source. Docker on Linux refuses a source
+    # that does not exist, while Docker Desktop creates it; the proxy needs somewhere
+    # to write before it starts.
+    if spec.events is not None:
+        Path(spec.events.parent).mkdir(parents=True, exist_ok=True)
     # Before anything is created: a mismatched image would otherwise fail later, inside
     # the sandbox, where the message looks like a bug in the command being run.
     stale = stale_image(spec.image, run)

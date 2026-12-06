@@ -186,6 +186,10 @@ $ bendeda runner down
 runner down: removed the agent, the proxy and the networks bendeda-offline and bendeda-egress
 ```
 
+`up` also creates the event log's directory before it starts anything: that directory
+is a bind source, and Docker on Linux refuses a source that does not exist, while
+Docker Desktop quietly creates it.
+
 Every failure path in `up` tears down before it raises. That is not tidiness: an
 agent container that exists without its proxy is the one state worse than no sandbox,
 and it is reachable by any step failing after the agent started. The proxy must also

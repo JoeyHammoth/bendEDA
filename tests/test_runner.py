@@ -180,6 +180,31 @@ class TestUp(unittest.TestCase):
         self.assertEqual(started[-1], "agent")
         self.assertNotIn("bendeda-egress", calls[agent])
 
+    def test_up_creates_the_directory_the_event_log_is_mounted_from(self) -> None:
+        """Linux Docker refuses a bind source that is absent; `up` has to make it."""
+        from unittest import mock
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        events = root / "run" / "nested" / "events.jsonl"
+        spec = AgentSpec(
+            workspace=root,
+            policy=root / "policy.json",
+            events=events,
+        )
+        seen: list[bool] = []
+
+        def run(argv):
+            seen.append(events.parent.is_dir())
+            return 0, ""
+
+        with mock.patch.dict(os.environ, {"BENDEDA_SKIP_IMAGE_CHECK": "1"}):
+            up(spec, run=run, wait=lambda *_args: True)
+
+        self.assertTrue(seen)
+        self.assertTrue(all(seen), "the mount source must exist before every command")
+
 
 class TestLiveDualHomedSandbox(unittest.TestCase):
     """The wiring the unit tests cannot see: real networks, real containers.
