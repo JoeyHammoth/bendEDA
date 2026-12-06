@@ -24,9 +24,10 @@ refuses the pair when that fact stops holding.
 **Cost:** about fifteen minutes of runner time per dispatch — the suite image build is
 nine of them — so this is not a per-pull-request check. Neither is it one half at a
 time: there is no way to ask the job for only the reference, because one report is not
-a comparison. The workflow ships without a `push` filter on the default branch; the
-recorded run was triggered from a throwaway branch that added one, which is the only
-way to dispatch a workflow GitHub has not seen on the default branch.
+a comparison. The workflow ships without a `push` filter, so it runs only when someone
+dispatches it. The web interface dispatches only a workflow on the default branch, so
+the first record came from a throwaway branch that added a `push` filter; the REST
+endpoint accepts a branch ref, and that is how the path was checked before merge.
 
 **Evidence:** job `47646257359`, workflow `tf-control`, 10,000 traces x 8 cycles, seed
 20261128, image
@@ -38,6 +39,12 @@ at 0.1515 (289/1,619/209); the other 17 laws 1.0000. These are the same numbers 
 earlier mutant run recorded from a different image build, so the metric is deterministic
 in seed and trace count. Comparison verdict `expected`, no problems;
 `tests/test_compare_tf_controls.py` covers the refusal paths.
+
+Run `47648839883` exercised the path itself: dispatched through the REST endpoint
+against `agent/eda-gates-dual-home` at `7938a9b`, it finished green in about four and a
+half minutes with the identical numbers (reference 1.0000/1.0000, mutant
+0.9107/0.1512, verdict `expected`) on a freshly built image at `sha256:ec024ea6...`.
+The dispatch costs one image build, not a merge.
 
 ---
 

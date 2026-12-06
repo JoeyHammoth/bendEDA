@@ -310,11 +310,20 @@ what makes the pair comparable at all.
 
 The workflow is `workflow_dispatch`-only, because the mutant exits 1 by design and a
 required per-pull-request check would either block every merge or lie about the run.
-For this record it was triggered from a throwaway branch that added a `push` filter —
-GitHub will not dispatch a workflow absent from the default branch — and that branch
-was deleted afterwards. The two reports and the comparison document are attached to
-the draft release `evidence/tf-controls-2026-12-06`; publishing it is the repository
-owner's call, not the agent's.
+The first record was triggered from a throwaway branch that added a `push` filter,
+because the web interface offers dispatch only for a workflow on the default branch;
+that branch was deleted afterwards. The REST endpoint is not so restricted: dispatching
+`{"ref": "agent/eda-gates-dual-home"}` against workflow `442942971` started run
+`47648839883` at `7938a9b` before the merge, and it finished green in about four and a
+half minutes with the identical numbers — reference mean and min 1.0000 over 343,068
+comparable law-cycles, mutant mean 0.9107 and min 0.1512 over 274,236, FIFO-F-06 at
+0.1512 and FIFO-F-16 at 0.1515, verdict `expected` — on a freshly built image at
+`sha256:ec024ea6...`. The numbers survive a different build of the image, so the pair
+measures the design and not the container.
+
+The two reports and the comparison document of the first run are attached to the draft
+release `evidence/tf-controls-2026-12-06`; publishing it is the repository owner's call,
+not the agent's.
 
 ### Reproducing the 10,000-trace mutant control
 

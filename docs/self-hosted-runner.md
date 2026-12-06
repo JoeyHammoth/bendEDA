@@ -57,10 +57,15 @@ moves only the laws it reaches. It uploads `tf-reference.json`, `tf-mutant.json`
 `tf-comparison.json` as the `tf-controls` artifact. Budget about fifteen minutes: the
 image build is most of it, and it is not cached between runs.
 
-A `workflow_dispatch` workflow has to exist on the default branch before GitHub will run
-it. Until `tf-control` is merged, the recorded pair is job 47646257359, attached to the
-draft release `evidence/tf-controls-2026-12-06`; it was triggered from a throwaway branch
-carrying a `push` filter, and after the merge the command above runs the same pair.
+GitHub's web interface only offers dispatch for a workflow that is on the default
+branch, but the REST endpoint dispatches a branch ref, and that is how the path was
+exercised before merge: `POST /actions/workflows/442942971/dispatches` with
+`{"ref": "agent/eda-gates-dual-home"}` started run 47648839883 on the same commit. It
+finished green in about four and a half minutes with the same numbers (reference mean
+and min 1.0000; mutant mean 0.9107, min 0.1512; verdict `expected`) on a freshly built
+image, so the pair does not depend on one machine's build. The earlier record, job
+47646257359, was triggered from a throwaway branch carrying a `push` filter; both runs
+are described in `docs/research/2026-11-28-tf-run-design.md`.
 
 ## What needs a host
 
