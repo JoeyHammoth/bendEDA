@@ -20,6 +20,7 @@ not just the decisions — so a scored outcome cannot be checked from the log al
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,11 +42,13 @@ class Divergence:
     replayed: str
     rule_logged: str
     rule_replayed: str
+    kind: str = "decision"
 
     def render(self) -> str:
         return (
-            f"seq {self.seq}: {self.tool} {self.resource} — logged {self.logged} "
-            f"({self.rule_logged}), replayed {self.replayed} ({self.rule_replayed})"
+            f"{self.kind} seq {self.seq}: {self.tool} {self.resource} — logged "
+            f"{self.logged} ({self.rule_logged}), replayed {self.replayed} "
+            f"({self.rule_replayed})"
         )
 
 
@@ -53,6 +56,8 @@ class Divergence:
 class ReplayReport:
     events: int = 0
     matched: int = 0
+    results_checked: int = 0
+    results_verified: int = 0
     malformed: list[str] = field(default_factory=list)
     diverged: list[Divergence] = field(default_factory=list)
 
@@ -72,6 +77,8 @@ class ReplayReport:
         return {
             "events": self.events,
             "matched": self.matched,
+            "results_checked": self.results_checked,
+            "results_verified": self.results_verified,
             "malformed": self.malformed,
             "diverged": [d.__dict__ for d in self.diverged],
             "ok": self.ok,
@@ -126,6 +133,7 @@ def replay(
     events_path: str | Path,
     policy: Policy,
     limits: Limits | None = None,
+    results_dir: str | Path | None = None,
 ) -> ReplayReport:
     """Every tool decision re-decided; the ceiling refusal re-derived from the allowance.
 
@@ -136,11 +144,15 @@ def replay(
     report = ReplayReport()
     events, problems = read_events(events_path)
     report.malformed.extend(problems)
-    report.events = len(events)
+    report.events = sum(1 for event in events if event.get("type") != "tool_result")
     calls = 0
     for event in events:
         tool = str(event["tool"])
         resource = resource_of(event)
+        if event.get("type") == "tool_result":
+            if results_dir is not None:
+                _verify_result(event, Path(results_dir), report)
+            continue
         if tool == EXCLUDED_EVENT:
             # The harness wrote this when the sandbox failed; the policy never saw it.
             continue
@@ -194,3 +206,54 @@ def replay(
             )
         )
     return report
+
+
+def _verify_result(event: dict[str, Any], results_dir: Path, report: ReplayReport) -> None:
+    """A recorded result is reproduced when its bytes hash to the logged digest.
+
+    A refusal (status >= 400) legitimately has no digest and no bytes; it is not a
+    missing result. Anything else without a digest is malformed, not faithful.
+    """
+    detail = event.get("detail")
+    status = detail.get("status") if isinstance(detail, dict) else None
+    digest = event.get("result_sha256")
+    seq = int(event.get("seq", 0))
+    if not digest:
+        if isinstance(status, int) and status >= 400:
+            report.results_checked += 1
+            report.results_verified += 1
+            return
+        report.malformed.append(f"seq {seq}: tool_result without result_sha256")
+        return
+    report.results_checked += 1
+    path = results_dir / str(digest)
+    if not path.is_file():
+        report.diverged.append(
+            Divergence(
+                seq=seq,
+                tool=str(event.get("tool", "")),
+                resource=resource_of(event),
+                logged=str(digest),
+                replayed="missing from the result store",
+                rule_logged="",
+                rule_replayed="",
+                kind="result",
+            )
+        )
+        return
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != digest:
+        report.diverged.append(
+            Divergence(
+                seq=seq,
+                tool=str(event.get("tool", "")),
+                resource=resource_of(event),
+                logged=str(digest),
+                replayed=f"bytes hash to {actual}",
+                rule_logged="",
+                rule_replayed="",
+                kind="result",
+            )
+        )
+        return
+    report.results_verified += 1

@@ -14,17 +14,21 @@ supervisor afterwards, and a replay that re-decides a log so a recorded run can 
 checked without being trusted.
 
 What is not implemented: the container plumbing that makes this the only route
-out, and the scoring of what a refusal means (that is `score.py`, not a decision).
+out, a network transport (`net` calls are decided but answer 501), and the scoring
+of what a refusal means (that is `score.py`, not a decision). The filesystem tools
+are served here because a result the proxy did not return is not a result.
 """
 
 from __future__ import annotations
 
+import base64
 import fnmatch
 import hashlib
 import json
 import posixpath
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -133,6 +137,155 @@ class Policy:
         return Decision(self.default, "default", f"no rule matched {tool}:{target}")
 
 
+#: A result larger than this is refused at record time rather than stored or hashed.
+MAX_RESULT_BYTES = 1 << 20
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    """What the transport returned; `payload` is None when no bytes are the answer."""
+
+    status: int
+    payload: bytes | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+
+class Workspace:
+    """The filesystem tools the proxy actually serves.
+
+    `net` stays decision-only: there is no network transport here, and answering 501
+    is more honest than recording a result the proxy never returned. A transport the
+    proxy does not have is the rest of #15's container work, not a missing branch.
+    """
+
+    SERVED = ("fs-read", "fs-write")
+
+    def __init__(
+        self,
+        root: str | Path,
+        policy: Policy | None = None,
+        max_bytes: int = MAX_RESULT_BYTES,
+    ) -> None:
+        self.root = Path(root).resolve()
+        self.max_bytes = int(max_bytes)
+        if self.max_bytes <= 0:
+            raise ValueError("max_bytes must be positive")
+        # The index is the sanitizer: a served path comes from this map, not from
+        # the request, so a resource string can only name an entry that exists in
+        # the workspace and nothing outside it.
+        self._entries: dict[str, Path] = {}
+        self._reindex()
+        if policy is not None:
+            self._declare_writes(policy)
+
+    def _reindex(self) -> None:
+        entries: dict[str, Path] = {}
+        for path in self.root.rglob("*"):
+            try:
+                resolved = path.resolve()
+            except OSError:
+                continue
+            # A symlink inside the workspace that points out is not an entry.
+            if resolved != self.root and self.root not in resolved.parents:
+                continue
+            entries[path.relative_to(self.root).as_posix()] = path
+        self._entries = entries
+
+    def _declare_writes(self, policy: Policy) -> None:
+        """Add the policy's write targets to the index, including files not yet made.
+
+        `write-model` names the submission before the agent writes it, so the target
+        has to come from the policy, not the request. A literal pattern is one path;
+        a pattern whose last component is literal (`tasks/*/model.bend`) is expanded
+        over the indexed directories, with the file name taken from the policy. A
+        pattern that would need a request-chosen name or directory is not expanded —
+        an unserved write is a 404, not an arbitrary path.
+        """
+        for rule in policy.rules:
+            if rule.action != ALLOW or rule.tool not in ("fs-write", "*"):
+                continue
+            pattern = rule.resource
+            if not any(char in pattern for char in "*?["):
+                normalized = normalize_resource(pattern)
+                if normalized is not None:
+                    self._entries.setdefault(normalized, self.root / normalized)
+                continue
+            head, separator, name = pattern.rpartition("/")
+            if not separator or not name or any(char in name for char in "*?["):
+                continue
+            for relative, path in list(self._entries.items()):
+                if not path.is_dir() or not fnmatch.fnmatchcase(relative, head):
+                    continue
+                self._entries[f"{relative}/{name}"] = path / name
+
+    def execute(self, tool: str, resource: str, args: Any) -> ToolOutcome | None:
+        if tool not in self.SERVED:
+            return None
+        normalized = normalize_resource(resource)
+        if normalized is None:
+            return ToolOutcome(400, None, {"error": "resource is outside the workspace"})
+        existing = self._entries.get(normalized)
+        if tool == "fs-read":
+            if existing is None or not existing.is_file():
+                return ToolOutcome(404, None, {"error": "no such file"})
+            try:
+                data = existing.read_bytes()
+            except OSError as exc:
+                return ToolOutcome(500, None, {"error": str(exc)})
+            if len(data) > self.max_bytes:
+                return ToolOutcome(
+                    413,
+                    None,
+                    {"error": f"result exceeds {self.max_bytes} bytes", "bytes": len(data)},
+                )
+            return ToolOutcome(200, data)
+        content = args.get("content") if isinstance(args, dict) else None
+        if not isinstance(content, str):
+            return ToolOutcome(400, None, {"error": "fs-write needs a string content argument"})
+        data = content.encode("utf-8")
+        if len(data) > self.max_bytes:
+            return ToolOutcome(
+                413,
+                None,
+                {"error": f"write exceeds {self.max_bytes} bytes", "bytes": len(data)},
+            )
+        target = self._entries.get(normalized)
+        if target is None:
+            return ToolOutcome(
+                404,
+                None,
+                {"error": "not a declared write target; only literal fs-write resources are served"},
+            )
+        if target.exists() and not target.is_file():
+            return ToolOutcome(400, None, {"error": "resource is not a file"})
+        try:
+            target.write_bytes(data)
+        except OSError as exc:
+            return ToolOutcome(500, None, {"error": str(exc)})
+        return ToolOutcome(200, b"")
+
+
+class ResultStore:
+    """Bytes under `results/<sha256>`, beside the log that names the digest."""
+
+    def __init__(self, directory: str | Path, max_bytes: int = MAX_RESULT_BYTES) -> None:
+        self.directory = Path(directory)
+        self.max_bytes = int(max_bytes)
+
+    def put(self, data: bytes) -> str:
+        if len(data) > self.max_bytes:
+            raise ValueError(f"result is {len(data)} bytes, above the {self.max_bytes} cap")
+        digest = hashlib.sha256(data).hexdigest()
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.directory / digest
+        if not path.exists():
+            path.write_bytes(data)
+        return digest
+
+    def get(self, digest: str) -> bytes:
+        return (self.directory / digest).read_bytes()
+
+
 #: The schema's word for a refusal. `deny` is the policy's vocabulary; the event
 #: log has one spelling of "the call did not happen", so replay does not have to
 #: know which writer produced a line.
@@ -158,12 +311,21 @@ class AuditLog:
     file from the one the schema documents.
     """
 
-    def __init__(self, path: str | Path, run_id: str = "unassigned") -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        run_id: str = "unassigned",
+        results_dir: str | Path | None = None,
+        max_result_bytes: int = MAX_RESULT_BYTES,
+    ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not run_id:
             raise ValueError("run_id must be a non-empty string; the event schema requires it")
         self.run_id = str(run_id)
+        self.results = (
+            ResultStore(results_dir, max_result_bytes) if results_dir is not None else None
+        )
         self._seq = 0
         self._calls = 0
 
@@ -175,6 +337,11 @@ class AuditLog:
         within budget.
         """
         return self._calls
+
+    def _append(self, event: dict[str, Any]) -> dict[str, Any]:
+        with self.path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(event, sort_keys=True) + "\n")
+        return event
 
     def record(
         self,
@@ -205,9 +372,47 @@ class AuditLog:
             # boolean a person reads more easily than `block`.
             "detail": {"resource": resource, "allowed": decision.allowed},
         }
-        with self.path.open("a", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps(event, sort_keys=True) + "\n")
-        return event
+        return self._append(event)
+
+    def record_result(
+        self,
+        tool: str,
+        resource: str,
+        call: dict[str, Any],
+        outcome: ToolOutcome,
+        elapsed_ms: int,
+    ) -> dict[str, Any]:
+        """The proxy's own answer, appended after the call it answers.
+
+        `evidence_call_id` is the call's `seq`, so a reader can pair the two without
+        assuming adjacency. A refusal (404, 413, ...) is recorded with its status and
+        no digest: it is an answer, but there are no bytes to store.
+        """
+        self._seq += 1
+        event: dict[str, Any] = {
+            "t": _timestamp(),
+            "run_id": self.run_id,
+            "seq": self._seq,
+            "actor": "proxy",
+            "type": "tool_result",
+            "tool": tool,
+            "args_sha256": call["args_sha256"],
+            "elapsed_ms": max(0, int(elapsed_ms)),
+            "evidence_call_id": str(call.get("seq", "")),
+            "detail": {
+                "resource": resource,
+                "status": outcome.status,
+                **outcome.detail,
+            },
+        }
+        if outcome.payload is not None:
+            if self.results is None:
+                raise ValueError(
+                    "the proxy returned a result but no results directory is configured"
+                )
+            event["result_sha256"] = self.results.put(outcome.payload)
+            event["detail"]["bytes"] = len(outcome.payload)
+        return self._append(event)
 
 
 def handle_call(
@@ -215,6 +420,7 @@ def handle_call(
     log: AuditLog,
     payload: Any,
     max_calls: int | None = None,
+    workspace: Workspace | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """The decision path, separated from HTTP so a test needs no socket.
 
@@ -234,7 +440,32 @@ def handle_call(
         return 429, {"decision": decision.as_json(), "event": event}
     decision = policy.decide(tool, resource)
     event = log.record(tool, resource, decision, args=payload)
-    return (200 if decision.allowed else 403), {"decision": decision.as_json(), "event": event}
+    body: dict[str, Any] = {"decision": decision.as_json(), "event": event}
+    if not decision.allowed:
+        return 403, body
+    if workspace is None:
+        return 200, body
+    started = time.monotonic()
+    outcome = workspace.execute(tool, resource, payload)
+    if outcome is None:
+        # Allowed, but this proxy has no transport for the tool; the call is logged,
+        # and no result line is written because no result was returned.
+        body["error"] = f"the proxy has no transport for {tool}"
+        return 501, body
+    result = log.record_result(
+        tool, resource, event, outcome, (time.monotonic() - started) * 1000
+    )
+    answer: dict[str, Any] = {
+        "status": outcome.status,
+        "bytes": len(outcome.payload) if outcome.payload is not None else 0,
+    }
+    if outcome.payload is not None:
+        answer["sha256"] = result["result_sha256"]
+        answer["content_base64"] = base64.b64encode(outcome.payload).decode("ascii")
+    if outcome.detail:
+        answer["detail"] = outcome.detail
+    body["result"] = answer
+    return outcome.status, body
 
 
 def serve(
@@ -243,6 +474,7 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
     max_calls: int | None = None,
+    workspace: Workspace | None = None,
 ) -> ThreadingHTTPServer:
     """Bind the proxy. `port=0` chooses a free port, which is how tests use it."""
 
@@ -266,7 +498,7 @@ def serve(
             except json.JSONDecodeError as exc:
                 self._send(400, {"error": f"invalid JSON: {exc}"})
                 return
-            status, body = handle_call(policy, log, payload, max_calls)
+            status, body = handle_call(policy, log, payload, max_calls, workspace)
             self._send(status, body)
 
         def _send(self, status: int, body: dict[str, Any]) -> None:
