@@ -108,7 +108,13 @@ skipping it — 27 tests, OK, 114.9 s — which is the check that the tools work
 merely answer `--version`.
 
 A `--network=none` build cannot pull, so the base image is a prerequisite that must be
-built first; `docker/versions.lock` records both digests. Publishing either image is
+built first; `docker/versions.lock` records both digests. Two builds of either are not
+byte-identical, and for the base not even the same layers: on 2026-12-06 two
+`--no-cache` builds of `Dockerfile.oss-cad-base` minutes apart disagreed at the
+`apt-get install` layer, because installed files carry the install time as their mtime.
+The lock pins the archive, and the digest check enforces that; it does not pin the built
+image. `docs/research/2026-11-28-tf-run-design.md` records the measurements and what the
+translation-fidelity control does about them. Publishing either image is
 still gated on criterion 3's GPL/LGPL notice review — building one locally, with the
 packages named in `Dockerfile.oss-cad-base`, is what this change can honestly claim.
 

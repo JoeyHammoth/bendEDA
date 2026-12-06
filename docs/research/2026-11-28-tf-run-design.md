@@ -323,7 +323,33 @@ measures the design and not the container.
 
 The two reports and the comparison document of the first run are attached to the draft
 release `evidence/tf-controls-2026-12-06`; publishing it is the repository owner's call,
-not the agent's.
+not the agent's. The record itself is run `47646257359`
+(<https://github.com/JoeyHammoth/bendEDA/actions/runs/47646257359>) and its dispatched
+rerun `47648839883`
+(<https://github.com/JoeyHammoth/bendEDA/actions/runs/47648839883>).
+
+**Why two builds' `image_id`s differ (2026-12-06).** A report's `image_id` is
+`docker image inspect --format '{{.Id}}'`, not a digest of the filesystem. Measured on
+the development host (Docker 29.9.3, containerd snapshotter), a bare
+`FROM debian:bookworm-slim` built twice seconds apart produced two ids (`4e8f6f07...`
+and `6bab256a...`) over an identical layer set and an identical config: the id also
+covers the build's own identity, so it cannot match across builds. The suite's toolchain
+base is not reproducible either: two `--no-cache` builds of
+`docker/Dockerfile.oss-cad-base` minutes apart disagreed at layer 1, the
+`apt-get install` layer (`40105453...` against `a1a2e05d...`, image sizes 516,260,756 and
+516,260,842 bytes), because the installed files carry the install time as their mtime.
+The suite image is built `FROM` that base in every job, so its layers move with it; the
+four ids the recorded runs cite (`41aa2359...`, `b913eeab...`, `1002428704...`,
+`ec024ea6...`) are four builds of one Dockerfile.
+
+That is why the comparison treats `image_id` as a within-job binding and nothing more:
+both halves share one build, so a mismatch there means the pair is not an experiment,
+while across builds the tie is the seed, the trace count and the metric. The mutant's
+numbers have now repeated across three builds (mean 0.9107, min 0.1512) and the
+reference has returned 1.0000/1.0000 in all three. Making the image itself reproducible
+would need the base pinned by digest and the build timestamps normalised
+(`SOURCE_DATE_EPOCH`, `--rewrite-timestamp`); that is a separate change, and this
+calibration does not wait on it.
 
 ### Reproducing the 10,000-trace mutant control
 
