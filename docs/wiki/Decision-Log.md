@@ -4,6 +4,43 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-06 - The two LA7 controls are measured together, on one image
+
+**Decided:** a `workflow_dispatch`-only workflow (`.github/workflows/tf-control.yml`)
+builds the pinned simulator image and runs the reference and the mutant 10,000-trace
+translation-fidelity controls in that one job. `tools/compare_tf_controls.py` compares
+the two reports and exits 1 unless they describe one experiment — same task, traces,
+seed, cycles and `image_id` — and have the opposite shapes: the reference above the
+admission bar, the mutant below it on at least one law with none left unexercised.
+The documents are attached to the draft release `evidence/tf-controls-2026-12-06`.
+
+**Why:** the two earlier records came from two hosts, so their `image_id`s differ and
+only the command tied them together. A control asserts that the design under test is
+the only difference between two runs; two simulator builds are a second difference, and
+one that a reader cannot bound. Running both halves in one job makes the shared digest
+a fact of the run rather than a property of two machines, and the comparison tool
+refuses the pair when that fact stops holding.
+
+**Cost:** about fifteen minutes of runner time per dispatch — the suite image build is
+nine of them — so this is not a per-pull-request check. Neither is it one half at a
+time: there is no way to ask the job for only the reference, because one report is not
+a comparison. The workflow ships without a `push` filter on the default branch; the
+recorded run was triggered from a throwaway branch that added one, which is the only
+way to dispatch a workflow GitHub has not seen on the default branch.
+
+**Evidence:** job `47646257359`, workflow `tf-control`, 10,000 traces x 8 cycles, seed
+20261128, image
+`bendeda/oss-cad:2026-11-20@sha256:1002428704310d9f2ec2d56b08612a5c2d4bb94f5d0a49e4cc5554f96046d773`.
+Reference: exit 0, mean 1.0000, min 1.0000, 343,068 comparable law-cycles. Mutant
+`m01_pop_keeps_count`: exit 1, mean 0.9107, min 0.1512, 274,236 comparable law-cycles,
+with FIFO-F-06 at 0.1512 (384 agreed / 2,156 disagreed / 310 unplanned) and FIFO-F-16
+at 0.1515 (289/1,619/209); the other 17 laws 1.0000. These are the same numbers the
+earlier mutant run recorded from a different image build, so the metric is deterministic
+in seed and trace count. Comparison verdict `expected`, no problems;
+`tests/test_compare_tf_controls.py` covers the refusal paths.
+
+---
+
 ## 2026-12-06 - The 10,000-trace mutant control is measured, not projected
 
 **Decided:** LA7's negative control moves from the 500-trace scaling run to the

@@ -293,10 +293,36 @@ recorded in its report). The control is exit 1 by design — a green gate on thi
 would be the defect — so it was executed once for the record rather than added to the
 per-pull-request CI jobs.
 
+**Both controls in one job (2026-12-06).** The mutant control above and the reference
+10,000-trace run before it were recorded on different hosts, so their reports cite
+different `image_id`s: the pair shared a command and a seed, not a toolchain. The
+`tf-control` workflow builds the pinned suite image once, runs both halves against it,
+and hands the two reports to `tools/compare_tf_controls.py`, which refuses the pair
+unless task, traces, seed, cycles and image agree, then checks that the two controls
+have the opposite shapes they are supposed to have. Measured in one `ubuntu-latest`
+job, 10,000 traces x 8 cycles, seed 20261128, image
+`sha256:1002428704...` (the digest both reports record): the reference exits 0 with mean
+1.0000 and min 1.0000 over 343,068 comparable law-cycles, the mutant exits 1 with mean
+0.9107 and min 0.1512 over 274,236, and the comparison's verdict is `expected` with no
+problems. The mutant's numbers are identical to the run above, measured in a different
+build of the same image — the metric is deterministic in seed and trace count, which is
+what makes the pair comparable at all.
+
+The workflow is `workflow_dispatch`-only, because the mutant exits 1 by design and a
+required per-pull-request check would either block every merge or lie about the run.
+For this record it was triggered from a throwaway branch that added a `push` filter —
+GitHub will not dispatch a workflow absent from the default branch — and that branch
+was deleted afterwards. The two reports and the comparison document are attached to
+the draft release `evidence/tf-controls-2026-12-06`; publishing it is the repository
+owner's call, not the agent's.
+
 ### Reproducing the 10,000-trace mutant control
 
-Run from a checkout whose workspace lives on a native Linux filesystem (not a
-bind-mounted Windows directory, which is where the 0.16 s-per-file cost came from):
+The same pair is what the `tf-control` workflow runs on demand: dispatch it, and the
+job builds the image, runs both halves in it, compares them, and uploads the three
+documents as artifacts — no local filesystem copy of the suite required. Run it locally
+from a checkout whose workspace lives on a native Linux filesystem (not a bind-mounted
+Windows directory, which is where the 0.16 s-per-file cost came from):
 
 ```bash
 python tools/fetch_bend.py
