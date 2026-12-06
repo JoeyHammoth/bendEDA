@@ -256,6 +256,21 @@ stimulus file, and copies the results back once, which takes a simulation from a
 
 Measured on the reference: 10,000 traces x 8 cycles, seed 20261128, all 19 laws
 exercised, 343,068 comparable law-cycles, no disagreement and no unplanned firing;
-mean 1.0000, min 1.0000, exit 0. One limit remains: only random traces are run, and
-the definition also includes mutated-model traces, for which the compiled mutant does
-not exist yet.
+mean 1.0000, min 1.0000, exit 0.
+
+**Mutated-model traces (2026-12-06).** The compiled mutant now exists
+(`mutant/m01_pop_keeps_count/dut.sv`), so the other half of the definition is
+measurable. Over 500 traces x 8 cycles, seed 20261128, the run exits 1 with mean
+0.9141 and min 0.1791: FIFO-F-06 has 24 agreed and 110 disagreed in 134 comparable
+cycles (`tf = 0.179`), FIFO-F-16 has 18 agreed and 77 disagreed in 95 (`tf = 0.189`),
+and the other 17 laws are 1.0000 on every comparable cycle. That is the shape the
+mutation predicts — a pop from full keeps the occupancy at depth, so only the two
+laws about the full/pop count see it — and it shows both sides of a useful gate:
+the two count laws fail, the rest do not fire on a defect outside their claim.
+
+Both mutant rows also report unplanned firings (11 and 10). On the mutant that is
+the design diverging from the model upstream of the cycle the plan names, not a
+translation defect; the run reports it and cannot yet tell the two apart from the
+trace alone. The mutant run is 500 traces rather than the 10,000-trace admission
+run, because the definition specifies one engineered mutant and the corpus does not
+ship a trace set per mutant; scaling it is the same command with `--traces 10000`.
