@@ -89,6 +89,14 @@ class TestLoadAndExpand(unittest.TestCase):
         with self.assertRaises(ValueError):
             load(matrix_file(self.root, {"seeds": [0]}))
 
+    def test_the_egress_network_is_a_declared_field(self) -> None:
+        matrix = load(matrix_file(self.root, {"egress": "bendeda-egress-custom"}))
+        self.assertEqual(matrix.egress, "bendeda-egress-custom")
+
+    def test_an_egress_equal_to_the_internal_network_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            load(matrix_file(self.root, {"network": "same", "egress": "same"}))
+
     def test_the_command_must_be_a_list_of_strings(self) -> None:
         with self.assertRaises(ValueError):
             load(matrix_file(self.root, {"command": "python -m bendeda"}))
@@ -105,6 +113,7 @@ class TestExecuteCell(unittest.TestCase):
         self.matrix = load(path)
         self.cell = Cell(task=Task("toy_counter", self.artifacts), arm="C0", seed=1)
         self.calls: list[str] = []
+        self.specs = []
 
     def deps(
         self,
@@ -118,6 +127,7 @@ class TestExecuteCell(unittest.TestCase):
 
         def up(spec):
             self.calls.append("up")
+            self.specs.append(spec)
             bundle_events["path"] = spec.events
             spec.events.parent.mkdir(parents=True, exist_ok=True)
             spec.events.write_text("", encoding="utf-8")
@@ -192,7 +202,10 @@ class TestExecuteCell(unittest.TestCase):
         """The bundle names the caller's network, not only the default one."""
         from bendeda.matrix import environment
 
-        matrix = load(matrix_file(self.artifacts, {"network": "bendeda-custom"}))
+        matrix = load(matrix_file(self.artifacts, {
+            "network": "bendeda-custom",
+            "egress": "bendeda-custom-egress",
+        }))
         deps = self.deps()
         deps["environment"] = lambda m: environment(
             m.image,
@@ -201,15 +214,18 @@ class TestExecuteCell(unittest.TestCase):
             inspect=lambda argv: (0, "sha256:stub\n"),
             package_version="test",
             network=m.network,
+            egress=m.egress,
         )
         record = execute_cell(matrix, self.cell, self.root / "runs", deps)
 
+        self.assertEqual(self.specs[-1].network, "bendeda-custom")
+        self.assertEqual(self.specs[-1].egress, "bendeda-custom-egress")
         recorded = json.loads(
             (Path(record["bundle"]) / "environment.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
             recorded["networks"],
-            {"internal": "bendeda-custom", "egress": "bendeda-egress"},
+            {"internal": "bendeda-custom", "egress": "bendeda-custom-egress"},
         )
 
     def test_an_exhausted_budget_is_recorded_as_a_result(self) -> None:

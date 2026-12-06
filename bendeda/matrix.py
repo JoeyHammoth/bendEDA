@@ -68,6 +68,7 @@ class Matrix:
     image: str
     sim_image: str
     network: str
+    egress: str
     policy: Path | None
     command: tuple[str, ...]
     budgets: Mapping[str, int]
@@ -121,7 +122,10 @@ def load(path: str | Path) -> Matrix:
     # The agent's image and the simulator's are different things; using one for
     # both made the trace gate report a fail because the harness has no Verilator.
     sim_image = str(data.get("sim_image", "bendeda/oss-cad:2026-11-20"))
-    network = str(data.get("network", "bendeda-offline"))
+    network = str(data.get("network", DEFAULT_NETWORK))
+    egress = str(data.get("egress", DEFAULT_EGRESS))
+    if egress == network:
+        raise ValueError(f"{path.name}: egress must differ from network")
     declared_budgets = dict(data.get("budgets", {"tool_calls": 400}))
     budgets = {str(key): int(value) for key, value in declared_budgets.items()}
     visible_gates = tuple(str(g) for g in gates)
@@ -133,6 +137,7 @@ def load(path: str | Path) -> Matrix:
         image=image,
         sim_image=sim_image,
         network=network,
+        egress=egress,
         policy=str(policy) if policy else None,
         command=[str(c) for c in command],
         budgets=budgets,
@@ -148,6 +153,7 @@ def load(path: str | Path) -> Matrix:
         image=image,
         sim_image=sim_image,
         network=network,
+        egress=egress,
         policy=Path(str(policy)) if policy else None,
         command=tuple(str(c) for c in command),
         budgets=budgets,
@@ -306,7 +312,7 @@ def default_deps() -> dict[str, Callable[..., Any]]:
         "gates": gate_results,
         "score": score_bundle,
         "environment": lambda matrix: environment(
-            matrix.image, matrix.sim_image, network=matrix.network
+            matrix.image, matrix.sim_image, network=matrix.network, egress=matrix.egress
         ),
     }
 
@@ -326,6 +332,7 @@ def execute_cell(
         workspace=cell.task.artifacts,
         image=matrix.image,
         network=matrix.network,
+        egress=matrix.egress,
         policy=matrix.policy,
         events=events,
         max_calls=int(matrix.budgets.get("tool_calls") or 0) or None,

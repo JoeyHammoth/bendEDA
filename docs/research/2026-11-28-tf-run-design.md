@@ -284,3 +284,26 @@ cadence of about 3.5 minutes per 250-trace batch, 10,000 traces would take rough
 2.5 hours on this Windows host, so the negative control stays at 500 traces above and
 the reference remains the 10,000-trace admission run. The command is unchanged; a
 Linux host with a native filesystem is where to spend the two hours.
+
+### Completing the 10,000-trace mutant control on Linux
+
+The control was left at 500 traces for the reason above. To finish it on a Linux host,
+run from a checkout whose workspace lives on that host's native filesystem (not a
+bind-mounted Windows directory, which is where the 0.16 s-per-file cost came from):
+
+```bash
+python tools/fetch_bend.py
+# Bun 1.4.5 on PATH, and the pinned sources fetched above:
+export BENDEDA_BUN=bun
+export BENDEDA_BEND_CLI=.bend-cache/bend-2.0.40/bend2/main.ts
+
+python -m bendeda tf run tasks/seq/B1_fifo \
+  --dut experiments/corpus/b1_fifo_rtl/mutant/m01_pop_keeps_count/dut.sv \
+  --spec experiments/corpus/b1_fifo_rtl/submission/dut.json \
+  --traces 10000 --batch 512 \
+  --out .bend-cache/tf_mutant_10000.json
+```
+
+Expected: exit 1, with FIFO-F-06 and FIFO-F-16 well below 1.0 and the other 17 laws at
+1.0000. Record the mean, the minimum and the two rows in B1's LA7 row and in this note;
+until that run exists, the mutant control is the 500-trace measurement above.

@@ -10,18 +10,23 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 from bendeda.budget import Limits, Outcome, classify, read_log
 from bendeda.runner import (
+    AGENT_NAME,
+    PROXY_NAME,
     AgentSpec,
     Unrunnable,
     check,
+    down,
     enforce,
     exec_enforced,
     plan,
@@ -174,6 +179,78 @@ class TestUp(unittest.TestCase):
         self.assertEqual(seen_at, [connect + 1], "the health gate ran before the agent")
         self.assertEqual(started[-1], "agent")
         self.assertNotIn("bendeda-egress", calls[agent])
+
+
+class TestLiveDualHomedSandbox(unittest.TestCase):
+    """The wiring the unit tests cannot see: real networks, real containers.
+
+    Skipped unless Docker is up and the harness image is present. The image check is
+    skipped for the start itself, because this test is about topology, not about
+    whether the image carries this exact checkout; `.bend-cache` keeps no state in
+    the sandbox either way.
+    """
+
+    def test_up_puts_the_proxy_on_both_legs_and_the_agent_on_one(self) -> None:
+        from unittest import mock
+
+        docker = shutil.which("docker")
+        if docker is None:
+            self.skipTest("docker is not installed")
+        image = os.environ.get("BENDEDA_LIVE_IMAGE", "bendeda/harness:0.0.1")
+        if subprocess.run(
+            [docker, "image", "inspect", image], capture_output=True
+        ).returncode != 0:
+            self.skipTest(f"{image} is not present, so there is no sandbox to start")
+        for name in (AGENT_NAME, PROXY_NAME):
+            if subprocess.run(
+                [docker, "inspect", name], capture_output=True
+            ).returncode == 0:
+                self.skipTest(f"a sandbox with the runner's {name} is already running")
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        workspace = root / "work"
+        workspace.mkdir()
+        suffix = uuid.uuid4().hex[:8]
+        spec = AgentSpec(
+            workspace=workspace,
+            image=image,
+            network=f"bendeda-test-{suffix}",
+            egress=f"bendeda-test-{suffix}-egress",
+            policy=Path(__file__).resolve().parent / "fixtures/proxy/policy.json",
+            events=root / "events" / "events.jsonl",
+        )
+        try:
+            with mock.patch.dict(os.environ, {"BENDEDA_SKIP_IMAGE_CHECK": "1"}):
+                started = up(spec)
+            self.assertEqual(
+                started, ["network", "egress network", "proxy", "egress leg", "agent"]
+            )
+
+            proxy = json.loads(
+                subprocess.check_output([docker, "inspect", PROXY_NAME], text=True)
+            )[0]
+            self.assertEqual(
+                set(proxy["NetworkSettings"]["Networks"]), {spec.network, spec.egress}
+            )
+            agent = json.loads(
+                subprocess.check_output([docker, "inspect", AGENT_NAME], text=True)
+            )[0]
+            self.assertEqual(set(agent["NetworkSettings"]["Networks"]), {spec.network})
+
+            self.assertEqual(check(AGENT_NAME, spec.network, workspace), [])
+            self.assertEqual(
+                check(PROXY_NAME, spec.network, None, egress=spec.egress), []
+            )
+        finally:
+            down(spec)
+
+        names = subprocess.check_output(
+            [docker, "network", "ls", "--format", "{{.Name}}"], text=True
+        ).split()
+        self.assertNotIn(spec.network, names)
+        self.assertNotIn(spec.egress, names)
 
 
 class TestCheck(unittest.TestCase):
