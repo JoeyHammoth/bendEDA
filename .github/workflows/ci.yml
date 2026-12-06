@@ -277,9 +277,24 @@ jobs:
       - name: "The runner's live sandbox: proxy on both legs, agent on one"
         # The unit tests substitute `docker`; this is the only job that builds the
         # image the sandbox starts from, so the one test that creates real
-        # containers and networks runs here. It skips when Docker or the image is
-        # absent rather than passing, so a green cell means the wiring was seen.
+        # containers and networks runs here. The image was built above, so a skip
+        # here would be a green cell for a sandbox nobody started.
+        env:
+          BENDEDA_LIVE_REQUIRED: "1"
         run: python -m unittest tests.test_runner.TestLiveDualHomedSandbox -v
+      - name: A matrix cell declares its own egress leg
+        # The smoke matrix leaves `egress` to its default; this one names both legs,
+        # so the cell's environment.json shows the matrix's values — not the
+        # constant — are what the sandbox used. Exit 3 is expected: O is scored on
+        # the scoring host, and a skipped trace gate is not a pass.
+        run: |
+          set +e
+          python -m bendeda run --matrix experiments/matrices/smoke_custom_egress.json --limit 1
+          run_rc=$?
+          set -e
+          test "$run_rc" -eq 3
+          bundle=.bend-cache/runs/smoke-custom-egress/C0-toy_counter-s1
+          python -c "import json,sys; e=json.load(open(sys.argv[1])); assert e['networks']=={'internal':'bendeda-ci-offline','egress':'bendeda-ci-egress'}, e; print('environment: custom legs recorded')" "$bundle/environment.json"
       - name: One cell, then the scoring host answers for it
         # The chain `run` -> `oracle score` -> `score`, on the image this job just
         # built. The trace gate cannot run here (no simulator image in this job), so

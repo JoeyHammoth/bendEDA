@@ -36,6 +36,18 @@ from bendeda.runner import (
 NL = chr(10)
 
 
+def _require_live(case: unittest.TestCase, reason: str) -> None:
+    """Skip a capability that is absent — unless the caller says it must exist.
+
+    The harness-image job builds the image this test starts from, so a skip there
+    would report a green cell for a sandbox nobody started: `BENDEDA_LIVE_REQUIRED=1`
+    turns that skip into a failure. Everywhere else the test still skips honestly.
+    """
+    if os.environ.get("BENDEDA_LIVE_REQUIRED") == "1":
+        case.fail(f"{reason}; BENDEDA_LIVE_REQUIRED=1 requires this sandbox to run")
+    case.skipTest(reason)
+
+
 def inspector(container: dict, network: dict) -> object:
     def run(argv):
         if argv[1] == "inspect":
@@ -220,17 +232,19 @@ class TestLiveDualHomedSandbox(unittest.TestCase):
 
         docker = shutil.which("docker")
         if docker is None:
-            self.skipTest("docker is not installed")
+            _require_live(self, "docker is not installed")
         image = os.environ.get("BENDEDA_LIVE_IMAGE", "bendeda/harness:0.0.1")
         if subprocess.run(
             [docker, "image", "inspect", image], capture_output=True
         ).returncode != 0:
-            self.skipTest(f"{image} is not present, so there is no sandbox to start")
+            _require_live(self, f"{image} is not present, so there is no sandbox to start")
         for name in (AGENT_NAME, PROXY_NAME):
             if subprocess.run(
                 [docker, "inspect", name], capture_output=True
             ).returncode == 0:
-                self.skipTest(f"a sandbox with the runner's {name} is already running")
+                _require_live(
+                    self, f"a sandbox with the runner's {name} is already running"
+                )
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -276,6 +290,28 @@ class TestLiveDualHomedSandbox(unittest.TestCase):
         ).split()
         self.assertNotIn(spec.network, names)
         self.assertNotIn(spec.egress, names)
+
+
+class TestLiveRequirement(unittest.TestCase):
+    """A skip is honest by default; the job that has the image makes it a failure."""
+
+    def test_a_missing_capability_skips_by_default(self) -> None:
+        from unittest import mock
+
+        case = unittest.TestCase()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("BENDEDA_LIVE_REQUIRED", None)
+            with self.assertRaises(unittest.SkipTest):
+                _require_live(case, "docker is not installed")
+
+    def test_a_missing_capability_fails_when_the_run_requires_it(self) -> None:
+        from unittest import mock
+
+        case = unittest.TestCase()
+        with mock.patch.dict(os.environ, {"BENDEDA_LIVE_REQUIRED": "1"}):
+            with self.assertRaises(AssertionError) as caught:
+                _require_live(case, "docker is not installed")
+        self.assertIn("requires this sandbox to run", str(caught.exception))
 
 
 class TestCheck(unittest.TestCase):

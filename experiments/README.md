@@ -87,6 +87,9 @@ That cell exits 0, because a spent allowance is a result rather than an incomple
 for both made the trace gate report a fail, because the harness image has no Verilator.
 `network` is the agent's internal leg; `egress` is the proxy's second leg, which only the
 proxy joins. They must differ, and both are recorded in the cell's `environment.json`.
+`matrices/smoke_custom_egress.json` names both explicitly, and the harness-image CI job
+runs one cell of it to check that the matrix's values reach the sandbox rather than the
+defaults.
 
 ## Corpus
 
