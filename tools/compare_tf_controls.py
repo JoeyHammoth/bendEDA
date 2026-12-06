@@ -2,10 +2,10 @@
 """Compare the reference and mutant translation-fidelity controls (LA7).
 
 Two `tf run` reports only mean something together when they describe the same
-experiment: same task, trace count, seed, cycle count, and simulator image. The image
-check is the one that earns its keep, because two reports from two hosts with two
-builds share a command, not a toolchain — and the RTL side of this metric is a verdict
-the image produced.
+experiment: same task, trace count, seed, cycle count, simulator image and the archive
+that image was built from. The image checks are the ones that earn their keep, because
+two reports from two hosts with two builds share a command, not a toolchain — and the
+RTL side of this metric is a verdict the image produced.
 
 The expected shape is asymmetric, and the asymmetry is the point:
 
@@ -27,7 +27,11 @@ import sys
 from pathlib import Path
 
 # Fields that have to match for the two reports to be the same experiment.
-SAME_EXPERIMENT = ("task", "traces", "seed", "cycles", "image_id")
+#
+# `image_archive` is the archive digest the image records for itself. It is `None` in a
+# report whose image predates that marker, and two `None`s agree: the rule is that the
+# pair must not disagree about which archive it ran, not that a report must name one.
+SAME_EXPERIMENT = ("task", "traces", "seed", "cycles", "image_id", "image_archive")
 
 
 def compare(reference: dict, mutant: dict) -> dict:
@@ -122,6 +126,7 @@ def compare(reference: dict, mutant: dict) -> dict:
         "seed": reference.get("seed"),
         "cycles": reference.get("cycles"),
         "image_id": reference.get("image_id"),
+        "image_archive": reference.get("image_archive"),
         "thresholds": {"mean": mean_bar, "min": min_bar},
         "reference": {
             "exit": reference.get("exit"),
@@ -144,10 +149,17 @@ def _cell(value: float | None) -> str:
 
 
 def format_table(comparison: dict) -> str:
+    archive = comparison.get("image_archive") or {}
     lines = [
         f"{comparison['task']}: {comparison['traces']} traces x "
         f"{comparison['cycles']} cycles, seed {comparison['seed']}",
         f"image {comparison['image_id']}",
+        "archive "
+        + (
+            f"{archive.get('name')} {archive.get('sha256')}"
+            if archive
+            else "not recorded by this image"
+        ),
         "",
         f"{'law':<12} {'sva':<32} {'reference':>9} {'mutant':>9} {'delta':>9}",
     ]

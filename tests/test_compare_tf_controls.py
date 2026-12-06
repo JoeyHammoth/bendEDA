@@ -13,6 +13,10 @@ from pathlib import Path
 from tools import compare_tf_controls
 
 IMAGE = "sha256:" + "a" * 64
+ARCHIVE = {
+    "name": "oss-cad-suite-linux-x64-20261120.tgz",
+    "sha256": "6e200a57cb7cc47a8a1a4772e3feda3777917edcb3fa5e8ee5743d962d265a7e",
+}
 
 
 def report(
@@ -20,6 +24,7 @@ def report(
     exit_code: int = 0,
     ok: bool = True,
     image_id: str = IMAGE,
+    image_archive: dict[str, str] | None = ARCHIVE,
     traces: int = 10000,
     laws: list[dict] | None = None,
 ) -> dict:
@@ -35,6 +40,7 @@ def report(
         "seed": 20261128,
         "cycles": 8,
         "image_id": image_id,
+        "image_archive": image_archive,
         "exit": exit_code,
         "ok": ok,
         "tf_mean": sum(tfs) / len(tfs) if tfs else None,
@@ -77,6 +83,30 @@ class TestCompare(unittest.TestCase):
             any("image_id differs" in problem for problem in comparison["problems"]),
             comparison["problems"],
         )
+
+    def test_two_archives_are_not_one_experiment(self) -> None:
+        # The image ids match but the images say they were built from different
+        # archives: one of the two reports is about a different simulator.
+        other = dict(ARCHIVE, sha256="b" * 64)
+        comparison = compare_tf_controls.compare(
+            report(),
+            report(exit_code=1, ok=False, image_archive=other, laws=broken_law_row()),
+        )
+        self.assertEqual(comparison["verdict"], "unexpected")
+        self.assertTrue(
+            any("image_archive differs" in problem for problem in comparison["problems"]),
+            comparison["problems"],
+        )
+
+    def test_reports_from_before_the_marker_still_pair(self) -> None:
+        # An image that records no archive yields `None`; two of those agree, and the
+        # comparison says nothing about an archive rather than inventing one.
+        comparison = compare_tf_controls.compare(
+            report(image_archive=None),
+            report(exit_code=1, ok=False, image_archive=None, laws=broken_law_row()),
+        )
+        self.assertEqual(comparison["verdict"], "expected", comparison["problems"])
+        self.assertIsNone(comparison["image_archive"])
 
     def test_a_mutant_that_passes_is_not_a_control(self) -> None:
         comparison = compare_tf_controls.compare(report(), report())
@@ -147,6 +177,8 @@ class TestCommand(unittest.TestCase):
             written = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(written["verdict"], "expected")
             self.assertEqual(written["image_id"], IMAGE)
+            self.assertEqual(written["image_archive"], ARCHIVE)
+            self.assertIn(ARCHIVE["sha256"], stdout.getvalue())
 
     def test_an_unexpected_pair_exits_one_and_names_the_reason(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:

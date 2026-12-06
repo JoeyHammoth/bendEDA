@@ -52,8 +52,9 @@ The job builds `bendeda/oss-cad:2026-11-20` from the verified 20261120 archive w
 `--network=none` (the same build the `oss-cad-image` job runs), runs the corpus reference
 submission (exit 0 expected) and `m01_pop_keeps_count` (exit 1 required), then hands both
 reports to `tools/compare_tf_controls.py`. That script refuses the pair unless the two
-reports agree on task, traces, seed, cycles and `image_id`, and checks that the defect
-moves only the laws it reaches. It uploads `tf-reference.json`, `tf-mutant.json` and
+reports agree on task, traces, seed, cycles, `image_id` and the archive the image
+records for itself (`image_archive`), and checks that the defect moves only the laws it
+reaches. It uploads `tf-reference.json`, `tf-mutant.json` and
 `tf-comparison.json` as the `tf-controls` artifact. Budget about fifteen minutes: the
 image build is most of it, and it is not cached between runs.
 
@@ -108,6 +109,12 @@ The checks required on `main` (set on 2026-11-25):
 | `harness image (pinned Dockerfile)` | the sandbox image builds offline, and the `run` → `oracle score` → `score` chain runs on it |
 | `oss-cad suite image (pinned)` | the simulator and prover image builds, and the trace gate judges real RTL in it |
 | `bend and EDA gates` | the reason the runner exists — **not** required yet; see below |
+
+Two checks run without being required. `external links (own hosts)`
+(`.github/workflows/links.yml`) fetches the `github.com` and Pages links in the Markdown
+a pull request touches, and every link the tree owns once a week on a schedule; adding
+it to the required set is an owner action in branch protection, like the runner label.
+`tf-control` is dispatch-only by design and can never be required.
 
 Protection settings:
 

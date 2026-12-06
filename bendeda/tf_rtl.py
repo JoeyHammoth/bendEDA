@@ -75,6 +75,13 @@ ASSERTION = re.compile(r"Assertion failed in \S*?\." + BOUND + r"\.(\w+)")
 LABEL = re.compile(r"^\s*(p_\w+)\s*:\s*assert\b", re.MULTILINE)
 SOURCE_LINE = re.compile(r"props_locked\.sv:(\d+)")
 
+#: Written by `docker/Dockerfile.oss-cad` at build time: the archive the suite was
+#: unpacked from and the sha256 the build checked. Reading it out of the image is what
+#: lets a report name the inputs that produced the simulator, instead of repeating the
+#: tag someone typed on the command line.
+ARCHIVE_MARKER = "/opt/oss-cad-suite/.bendeda-archive"
+ARCHIVE_LINE = re.compile(r"^(?P<name>\S+)\s+(?P<sha256>[0-9a-f]{64})$")
+
 
 @dataclass(frozen=True)
 class Failure:
@@ -118,6 +125,10 @@ class BenchReport:
     image_id: str | None
     declared: list[str]
     verdicts: list[TraceVerdict] = field(default_factory=list)
+    #: The archive named inside the image, when the image records one. `None` is not
+    #: "no archive": it is "this image does not say", which is what an image built
+    #: before the marker existed reports.
+    image_archive: dict[str, str] | None = None
 
     @property
     def failures(self) -> list[TraceVerdict]:
@@ -134,6 +145,7 @@ class BenchReport:
             "side": "rtl",
             "image": self.image,
             "image_id": self.image_id,
+            "image_archive": self.image_archive,
             "declared": list(self.declared),
             "traces": [verdict.as_json() for verdict in self.verdicts],
             "tf": None,
@@ -357,6 +369,42 @@ def _image_id(docker: str, image: str) -> str | None:
     if done.returncode == 0 and resolved and resolved[0].startswith("sha256:"):
         return resolved[0]
     return None
+
+
+def parse_archive_marker(text: str) -> dict[str, str] | None:
+    """The archive line from an image's marker file, or `None` if it is not readable.
+
+    The marker is one line, `<name> <sha256>`; a malformed line is no marker rather
+    than a partially trusted one, because the point of the record is that a reader can
+    check the digest against `docker/versions.lock`.
+    """
+    for line in text.splitlines():
+        match = ARCHIVE_LINE.match(line.strip())
+        if match:
+            return {"name": match.group("name"), "sha256": match.group("sha256")}
+    return None
+
+
+def _image_archive(docker: str, image: str) -> dict[str, str] | None:
+    """Read the archive marker out of the image the traces were simulated in.
+
+    One container start per run, next to the image id lookup. An image that predates
+    the marker, or a `docker` that cannot start one, yields `None`: a report then says
+    it does not know the archive, which is true, rather than quoting the repository's
+    pin as if the image had confirmed it.
+    """
+    try:
+        done = subprocess.run(
+            [docker, "run", "--rm", "--entrypoint", "cat", image, ARCHIVE_MARKER],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0:
+        return None
+    return parse_archive_marker(done.stdout or "")
 
 
 def _docker_run(
@@ -590,5 +638,9 @@ def run_assertions(
                     verdicts.append(TraceVerdict(trace=index, cycles=cycles, failure=None))
 
     return BenchReport(
-        image=image, image_id=_image_id(docker, image), declared=declared, verdicts=verdicts
+        image=image,
+        image_id=_image_id(docker, image),
+        image_archive=_image_archive(docker, image),
+        declared=declared,
+        verdicts=verdicts,
     )
