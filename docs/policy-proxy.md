@@ -101,6 +101,40 @@ the workspace, or mounting a directory that contains the oracle. Checked with
 `--egress`, the container must be on exactly the two legs, and the egress network must
 not be internal — a second leg with no route would make `net` a promise.
 
+The two legs, and who may join each:
+
+```text
+                 host / other containers
+                           |
+                  bendeda-egress
+                  (bridge, gateway)
+                           |
+                bendeda-policy-proxy
+                           |
+                  bendeda-offline
+                (--internal, no gateway)
+                           |
+                    bendeda-agent
+```
+
+Only the proxy is on both networks. The agent reaches the proxy by name on the
+internal leg and has no route anywhere else.
+
+Inspect the legs after `up`:
+
+```console
+$ docker inspect bendeda-policy-proxy \
+    --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}'
+bendeda-egress bendeda-offline
+$ docker inspect bendeda-agent \
+    --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}'
+bendeda-offline
+$ docker network inspect bendeda-offline --format '{{.Internal}}'
+true
+$ docker network inspect bendeda-egress --format '{{.Internal}}'
+false
+```
+
 ```console
 $ bendeda runner plan --workspace tasks --policy tests/fixtures/proxy/policy.json \
     --events .bend-cache/events/run.jsonl

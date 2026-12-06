@@ -188,6 +188,30 @@ class TestExecuteCell(unittest.TestCase):
         self.assertEqual(environment["sim_image"]["digest"], "sha256:sim")
         self.assertEqual(environment["bend_release"], "2.0.40")
 
+    def test_a_custom_network_is_recorded_with_both_proxy_legs(self) -> None:
+        """The bundle names the caller's network, not only the default one."""
+        from bendeda.matrix import environment
+
+        matrix = load(matrix_file(self.artifacts, {"network": "bendeda-custom"}))
+        deps = self.deps()
+        deps["environment"] = lambda m: environment(
+            m.image,
+            m.sim_image,
+            versions=self.root / "missing.lock",
+            inspect=lambda argv: (0, "sha256:stub\n"),
+            package_version="test",
+            network=m.network,
+        )
+        record = execute_cell(matrix, self.cell, self.root / "runs", deps)
+
+        recorded = json.loads(
+            (Path(record["bundle"]) / "environment.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            recorded["networks"],
+            {"internal": "bendeda-custom", "egress": "bendeda-egress"},
+        )
+
     def test_an_exhausted_budget_is_recorded_as_a_result(self) -> None:
         record = execute_cell(
             self.matrix, self.cell, self.root / "runs", self.deps(exhausted=True)
