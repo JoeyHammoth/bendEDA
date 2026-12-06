@@ -15,7 +15,7 @@ check: either the build complains about network access or it does not.
 |---|---|---|
 | `harness` | **yes** | no `apt-get`, no `pip install`; Node copied from its pinned image |
 | `bend` | **yes** | the release archive is staged, so the build skips `curl` and `apt` entirely |
-| `oss-cad` | **yes** | Debian's packages arrive in a prerequisite base image; the suite itself comes from a staged archive |
+| `oss-cad` | **yes** | Debian's packages arrive in a digest-pinned prerequisite image; the suite itself comes from a staged archive |
 
 ### Harness
 
@@ -108,15 +108,32 @@ skipping it — 27 tests, OK, 114.9 s — which is the check that the tools work
 merely answer `--version`.
 
 A `--network=none` build cannot pull, so the base image is a prerequisite that must be
-built first; `docker/versions.lock` records both digests. Two builds of either are not
-byte-identical, and for the base not even the same layers: on 2026-12-06 two
-`--no-cache` builds of `Dockerfile.oss-cad-base` minutes apart disagreed at the
-`apt-get install` layer, because installed files carry the install time as their mtime.
-The lock pins the archive, and the digest check enforces that; it does not pin the built
-image. `docs/research/2026-11-28-tf-run-design.md` records the measurements and what the
-translation-fidelity control does about them. Publishing either image is
-still gated on criterion 3's GPL/LGPL notice review — building one locally, with the
-packages named in `Dockerfile.oss-cad-base`, is what this change can honestly claim.
+built first; `docker/versions.lock` records the pinned inputs. The base is pinned by
+Debian digest rather than by tag, because `debian:bookworm-slim` is a moving name.
+
+**Reproducing the base (2026-12-07).** Two `--no-cache` builds of
+`Dockerfile.oss-cad-base` minutes apart used to disagree at the `apt-get install` layer:
+installed files carry the install time as their mtime. The layer now deletes apt's logs
+and `/var/cache/ldconfig/aux-cache`, rewrites every mtime newer than
+`SOURCE_DATE_EPOCH=1795132800` (2026-11-20T00:00:00Z) to that value, and fails the build
+if any path is left newer instead of claiming a reproducibility it does not have. On
+this development host (Docker 29.9.3, containerd snapshotter) two builds two minutes
+apart then produced the same two layers (`sha256:60622903...` and
+`sha256:614f4a96...`), the same config, and the same 518,079,933-byte size. The image
+*id* still differs (`0a8a9cf5...` against `d98e8ecc...`), because the id covers the
+build's creation time too; that is why a `tf run` report records the id for a within-job
+binding and the archive digest for what actually produced the simulator.
+
+Before that fix the same pair differed at layer 1 while keeping the same size. Exporting
+both filesystems and hashing all 9,435 entries located one content difference,
+`/var/cache/ldconfig/aux-cache`, whose body is the mtimes of the libraries `ldconfig`
+saw; the eleven other differing entries were the container runtime's own mounts
+(`/etc/hosts`, `/dev`, `.dockerenv`), which are not in any image layer.
+
+The lock pins the archive, and the digest check enforces that; the Dockerfile pins the
+Debian input and the build clock. Publishing either image is still gated on criterion
+3's GPL/LGPL notice review — building one locally, with the packages named in
+`Dockerfile.oss-cad-base`, is what this change can honestly claim.
 
 ## Reproducing the checks
 

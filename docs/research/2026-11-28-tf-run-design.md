@@ -328,6 +328,15 @@ not the agent's. The record itself is run `47646257359`
 rerun `47648839883`
 (<https://github.com/JoeyHammoth/bendEDA/actions/runs/47648839883>).
 
+A third dispatch, `47656309985`
+(<https://github.com/JoeyHammoth/bendEDA/actions/runs/47656309985>), is the first whose
+reports carry `image_archive`: 10,000 traces x 8 cycles against
+`bendeda/oss-cad:2026-11-20@sha256:c528b321...`, which records
+`oss-cad-suite-linux-x64-20261120.tgz` at `6e200a57...` — the digest
+`docker/versions.lock` pins. Reference 1.0000/1.0000, mutant 0.9107/0.1512, verdict
+`expected` with no problems: the marker names the inputs and leaves the metric where it
+was.
+
 **Why two builds' `image_id`s differ (2026-12-06).** A report's `image_id` is
 `docker image inspect --format '{{.Id}}'`, not a digest of the filesystem. Measured on
 the development host (Docker 29.9.3, containerd snapshotter), a bare
@@ -346,10 +355,24 @@ That is why the comparison treats `image_id` as a within-job binding and nothing
 both halves share one build, so a mismatch there means the pair is not an experiment,
 while across builds the tie is the seed, the trace count and the metric. The mutant's
 numbers have now repeated across three builds (mean 0.9107, min 0.1512) and the
-reference has returned 1.0000/1.0000 in all three. Making the image itself reproducible
-would need the base pinned by digest and the build timestamps normalised
-(`SOURCE_DATE_EPOCH`, `--rewrite-timestamp`); that is a separate change, and this
-calibration does not wait on it.
+reference has returned 1.0000/1.0000 in all three.
+
+**What a report names instead (2026-12-07).** An id that cannot survive a rebuild is the
+wrong fact to cite, so the report now carries a second one that can: `image_archive`,
+the archive name and sha256 that `docker/Dockerfile.oss-cad` writes into the image and
+`tf run` reads back out of it with `docker run --entrypoint cat`. Two builds of one
+Dockerfile now agree on the archive and disagree on the id, which is what "the same
+simulator" should have meant; `tools/compare_tf_controls.py` refuses a pair whose
+`image_archive` differs, and an image built before the marker reports `null` rather than
+repeating the repository's pin as if the image had confirmed it.
+
+The toolchain base is reproducible as well. Pinned by Debian digest and with every mtime
+newer than `SOURCE_DATE_EPOCH` normalised — apt's logs and `ldconfig`'s aux-cache
+removed for the same reason — two `--no-cache` builds two minutes apart produced
+identical layers (`sha256:60622903...`, `sha256:614f4a96...`), identical config and the
+same 518,079,933-byte size. Their ids still differ (`0a8a9cf5...`, `d98e8ecc...`)
+because the id covers the build's creation time; `docs/offline-builds.md` records the
+measurement and the one file that used to differ inside the layer.
 
 ### Reproducing the 10,000-trace mutant control
 

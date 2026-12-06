@@ -38,6 +38,12 @@ oss-cad-suite:
     digest: "sha256:5fbcdb42e5b538e047f7f2614602d0c0ccfcff72003a038c7a8e6579a43b9d9e"
     built_from: "docker/Dockerfile.oss-cad-base over debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e, with a network; a prerequisite, not a published artifact"
     packages: "ca-certificates curl tar xz-utils python3 libstdc++6 zlib1g libreadline8 g++ make"
+    # This `digest:` is one build's id (2026-11-24), and ids are per build: they cover
+    # the build's creation time. What this file pins for the base is the input below.
+    # measured 2026-12-07, two --no-cache builds two minutes apart: identical layers
+    # (60622903..., 614f4a96...), identical config, 518,079,933 bytes; ids differed
+    # (0a8a9cf5..., d98e8ecc...).
+    reproducible: "debian:bookworm-slim pinned by digest, SOURCE_DATE_EPOCH=1795132800; apt logs and /var/cache/ldconfig/aux-cache removed, every newer mtime rewritten to the epoch, and the build fails if one is left"
   offline_build: "2026-11-24: suite image sha256:41aa23592e969ab600b62be84b296259f9ccc2b4d2ce913826befdb3b0465f73 built with --network=none in 232.3s from the staged 754,324,403-byte archive; yosys 0.71+59, verilator 5.055 and iverilog 14.0 answer; tests.test_vector_path ran its Verilator DUT (27 tests, OK, 114.9s)"
 
 node:

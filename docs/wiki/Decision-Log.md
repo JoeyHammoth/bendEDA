@@ -4,6 +4,63 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - A translation-fidelity report names the archive, not only the image id
+
+**Decided:** `docker/Dockerfile.oss-cad` writes the archive name and the sha256 it
+checked into `/opt/oss-cad-suite/.bendeda-archive`; `tf run` reads that file out of the
+image and records it as `image_archive`; `tools/compare_tf_controls.py` refuses a
+reference/mutant pair whose reports disagree about it. `docker/Dockerfile.oss-cad-base`
+pins `debian:bookworm-slim` by digest and normalises file timestamps to
+`SOURCE_DATE_EPOCH`, so the toolchain layer is reproducible.
+
+**Why:** `image_id` is `docker image inspect`'s id and changes with every build, so two
+reports that ran the same Dockerfile could only be tied together by "same command and
+seed". The archive digest is a property of the inputs and survives a rebuild. The
+measurement that the id cannot serve as the tie is in
+`docs/research/2026-11-28-tf-run-design.md`.
+
+**Cost:** one extra container start per `tf run`, and an image built before the marker
+reports `image_archive: null` — it says it does not know the archive instead of quoting
+the repository's pin. The comparison accepts two `null`s, because the rule is that a
+pair must not disagree, not that every report must name an archive. Two `--no-cache`
+builds of the base now agree on layers and config (`60622903...`/`614f4a96...`,
+518,079,933 bytes) but not on id, which is the limit of what Docker exposes. The suite
+image was built once in this change, not twice, so its own layer is argued from the
+fixed archive and the same normalisation rather than measured the same way.
+
+**Evidence:** `tests/test_compare_tf_controls.py` (12 tests),
+`tests/test_tf_rtl.py::TestArchiveMarker`, and run `47656309985`, whose reports are the
+first to carry the digest: image `sha256:c528b321...`, archive
+`oss-cad-suite-linux-x64-20261120.tgz` at `6e200a57...`, reference 1.0000/1.0000, mutant
+0.9107/0.1512, verdict `expected`.
+
+---
+
+## 2026-12-07 - Links the project owns are fetched, not assumed
+
+**Decided:** `tools/check_links.py --external` fetches the `github.com` and
+`joeyhammoth.github.io` links in the Markdown it is given — autolinks included, because
+that is how this repository cites a workflow run — and exits 1 on a 404 or 410 and 3
+when a host could not be asked. `.github/workflows/links.yml` runs it over the Markdown
+a pull request touches, and over the whole tree once a week.
+
+**Why:** the hygiene job resolves relative paths on disk and cannot see an absolute link
+go stale. A deleted workflow run keeps its number in the prose, and a draft release URL
+404s until somebody publishes it; neither is a file change, so neither shows up in any
+existing check. Exit 3 exists because an unreachable host has not passed.
+
+**Cost:** a network dependency in CI, on one job that is not required yet, and about
+350 requests for the weekly sweep. It is not a required check: adding it to branch
+protection is an owner action, like the runner label.
+
+**Evidence:** the first pass over the tree fetched 21 links and found one dead —
+`https://github.com/users/JoeyHammoth/projects/8`, cited by `docs/wiki/Home.md` and
+`docs/wiki/_Sidebar.md`, returns 404 to an unauthenticated reader, which is every
+reader. Both pages now link the issue list instead, and the second pass fetched 21 links
+with none dead and none unchecked.
+
+---
+
 ## 2026-12-06 - The two LA7 controls are measured together, on one image
 
 **Decided:** a `workflow_dispatch`-only workflow (`.github/workflows/tf-control.yml`)
