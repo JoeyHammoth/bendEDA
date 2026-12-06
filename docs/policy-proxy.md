@@ -27,13 +27,32 @@ $ curl -s -X POST localhost:8765/call -H 'Content-Type: application/json' \
   describes (`t`, `run_id`, `seq`, `actor`, `type`, `tool`, `args_sha256`, the
   `policy` block, and `detail.resource`); `proxy serve --run-id` names the run. A
   malformed request is a 400 and is not logged as a decision.
+- **The proxy serves `fs-read` and `fs-write`.** An allowed call is executed by the
+  proxy, not by the agent: the bytes go into `results/<sha256>` beside the log and a
+  second line, `type: tool_result`, records `result_sha256`, `status`, `elapsed_ms`
+  and `evidence_call_id` (the call's `seq`). The HTTP answer carries the bytes as
+  base64. The workspace is indexed when the proxy starts: a read names an existing
+  entry, and a write must name a target the policy declares, so `write-model` can
+  create the submission before it exists. A write pattern with a literal file name
+  (`tasks/*/model.bend`) is expanded over the indexed directories; one that would
+  need a request-chosen name (`tasks/**`) is decided but not served (404). The index
+  is also the path check — a request string never becomes a path outside it, and a
+  symlink that points out of the workspace is not an entry. A result above the 1 MiB cap is refused with 413
+  and recorded without a digest — a refusal, not a hash-only line that fails later.
+  `net` is still decision-only: an allowed `net` call answers 501 and writes no
+  result line, because no transport returned one.
+- **Files created by another process are not in the index.** From the proxy's point
+  of view they do not exist until restart; only `fs-write` adds an entry.
 - **`bendeda replay --events ... --policy ...`** re-decides the log and prints the
   sequence number of the first difference. Exit 0 means every recorded decision
   follows from the policy; 1 means one did not; 3 means there was nothing to replay,
   which is not a pass. A `budget` refusal is the proxy's ceiling rather than the
   policy's decision, so `--max-calls` supplies the allowance the run declared and the
   refusal must be exactly the call the ceiling fired on; without it that line is
-  reported as undecidable instead of being counted against the policy.
+  reported as undecidable instead of being counted against the policy. With
+  `--results <dir>`, every `tool_result` is also checked: the stored bytes must hash
+  to the logged `result_sha256`, and a missing or altered file is a `result`
+  divergence. Without the flag, result lines are ignored and decisions still replay.
 
 ## The runner: one mount, one network
 
@@ -338,13 +357,14 @@ so the order is reproducible without an RNG and interleaves arms.
 
 ## What does not exist yet
 
-- **Model calls and tool results in the replay.** `replay` covers proxy decisions; the
-  design's full RF needs the tool results replayed too. The decision — record and
-  replay, not re-execute — and the record format are
-  `docs/research/2026-11-28-tool-replay-design.md`. Its step 1 is done: the proxy now
-  writes the schema's event shape, and `replay` reads the `policy` block. What is still
-  missing is the result itself — the proxy does not serve tool calls, so no
-  `tool_result` with a `result_sha256` is recorded yet.
+- **RF over a matrix.** Results are now recorded and checkable: the proxy serves
+  `fs-read`/`fs-write`, stores their bytes under `results/<sha256>`, and `replay
+  --results` verifies them (steps 2 and 3 of
+  `docs/research/2026-11-28-tool-replay-design.md`). What is missing is an arm whose
+  command drives that transport, so a re-run can be served recorded results and its
+  submission and `S`/`V` compared (steps 4 and 5). Until then the repository can say
+  "the recorded results are the bytes that were returned", not "RF is measured".
+  `net` still has no transport at all.
 - **Running the oracle pack here.** `run` cannot compute `O`; it stays absent until the
   scoring host's answer is recorded. `oracle score` now does that on the host that holds
   the decrypted pack — it verifies the pack against the commitment, runs the pack's

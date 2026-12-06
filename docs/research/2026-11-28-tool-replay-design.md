@@ -147,13 +147,25 @@ recorded calls can be replayed through a stub transport. Step 4 needs step 2 to 
 real, and step 2 is where the first measurable RF comes from. Until then, the honest
 report is the one `policy-proxy.md` already gives: decisions replay, outcomes do not.
 
-**Status (2026-12-06).** Step 1 is done. `AuditLog` writes `t`, `run_id`, `seq`,
+**Status (2026-12-06).** Steps 1-3 are done. `AuditLog` writes `t`, `run_id`, `seq`,
 `actor: proxy`, `type: tool_call`, `tool`, `args_sha256`, the `policy` block and
 `detail.resource`, and `tests/test_proxy.py` checks a written line against the schema
 file itself. `replay` reads the `policy` decision (the schema's `block` translated
 to the policy's `deny`) and `detail.resource`; `score.submitted` reads the same block.
-There is still no `result_sha256`, because the proxy does not serve the call yet —
-step 2, not a missing field.
+
+The proxy now also serves the filesystem tools: `Workspace` indexes the workspace at
+startup and serves `fs-read`/`fs-write` only through that index (a request string is
+never its own path), `ResultStore` writes the
+bytes under `results/<sha256>` beside the log (1 MiB cap, refused at record time
+with 413), and `AuditLog.record_result` appends the `tool_result` line with
+`result_sha256`, `status`, `elapsed_ms` and `evidence_call_id`. `replay --results`
+re-hashes every stored result and reports a missing or altered file as a `result`
+divergence. `budget` counts only `tool_call` lines, so an answered call is still one
+call.
+
+Steps 4-5 remain: no arm's command drives this transport yet, so recorded results
+are verified but a re-run is not served them and RF is not reported. `net` stays
+decision-only (501, no result line) until there is a transport for it.
 
 ## What this changes elsewhere
 

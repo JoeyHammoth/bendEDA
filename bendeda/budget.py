@@ -47,10 +47,21 @@ class Outcome:
         return {"scored": self.scored, "score": self.score, "reason": self.reason, "calls": self.calls}
 
 
+def _is_call(event: dict[str, Any]) -> bool:
+    """Only `tool_call` lines are calls; a `tool_result` answers one, it is not another.
+
+    A line with no `type` predates the event schema's shape and is still a call.
+    """
+    return (
+        event.get("tool") != EXCLUDED_EVENT
+        and event.get("type", "tool_call") == "tool_call"
+    )
+
+
 def classify(events: Iterable[dict[str, Any]], limits: Limits) -> Outcome:
     """Excluded beats exhausted: an infrastructure failure invalidates the budget too."""
     events = list(events)
-    calls = sum(1 for event in events if event.get("tool") != EXCLUDED_EVENT)
+    calls = sum(1 for event in events if _is_call(event))
     for event in events:
         if event.get("tool") == EXCLUDED_EVENT:
             detail = str(event.get("reason") or event.get("resource") or "unstated")
@@ -79,7 +90,7 @@ def count_calls(path: str | Path) -> int:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(event, dict) and event.get("tool") != EXCLUDED_EVENT:
+        if isinstance(event, dict) and _is_call(event):
             calls += 1
     return calls
 

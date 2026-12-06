@@ -231,7 +231,9 @@ def cmd_replay(args: argparse.Namespace) -> int:
     try:
         policy = Policy.load(args.policy)
         limits = Limits(calls=args.max_calls) if args.max_calls else None
-        report = replay_module.replay(args.events, policy, limits)
+        report = replay_module.replay(
+            args.events, policy, limits, results_dir=args.results
+        )
     except (OSError, ValueError) as exc:
         print(f"bendeda replay: {exc}", file=sys.stderr)
         print("  nothing was replayed, so this is not a pass (exit 3).", file=sys.stderr)
@@ -242,7 +244,8 @@ def cmd_replay(args: argparse.Namespace) -> int:
     for problem in report.malformed:
         print(f"replay: malformed {problem}", file=sys.stderr)
     print(
-        f"replay: {report.events} event(s), {report.matched} reproduced, "
+        f"replay: {report.events} call(s), {report.matched} reproduced, "
+        f"{report.results_verified}/{report.results_checked} result(s) verified, "
         f"{len(report.diverged)} diverged, {len(report.malformed)} malformed"
     )
     return report.exit_code()
@@ -336,19 +339,28 @@ def cmd_proxy_decide(args: argparse.Namespace) -> int:
 
 
 def cmd_proxy_serve(args: argparse.Namespace) -> int:
-    from bendeda.proxy import AuditLog, Policy, serve
+    from bendeda.proxy import AuditLog, Policy, Workspace, serve
 
     try:
         policy = Policy.load(args.policy)
+        workspace = Workspace(args.workspace, policy=policy)
     except (OSError, ValueError) as exc:
         print(f"bendeda proxy serve: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    log = AuditLog(args.events, run_id=args.run_id)
-    server = serve(policy, log, host=args.host, port=args.port, max_calls=args.max_calls)
+    results = args.results or str(Path(args.events).parent / "results")
+    log = AuditLog(args.events, run_id=args.run_id, results_dir=results)
+    server = serve(
+        policy,
+        log,
+        host=args.host,
+        port=args.port,
+        max_calls=args.max_calls,
+        workspace=workspace,
+    )
     host, port = server.server_address[:2]
     print(
         f"proxy: listening on http://{host}:{port}, default {policy.default}, "
-        f"{len(policy.rules)} rule(s), events -> {args.events}",
+        f"{len(policy.rules)} rule(s), events -> {args.events}, results -> {results}",
         flush=True,
     )
     try:
@@ -929,6 +941,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--port", type=int, default=8765)
     sp.add_argument("--max-calls", type=int, default=None,
                    help="refuse calls past this allowance with 429 (rule: budget)")
+    sp.add_argument("--workspace", default=".",
+                   help="root the fs-read/fs-write transport may touch (default .)")
+    sp.add_argument("--results", default=None,
+                   help="result store (default: results/ beside the audit log)")
     sp.set_defaults(func=cmd_proxy_serve)
     sp = proxy_sub.add_parser("decide", help="decide one call without a server")
     sp.add_argument("--policy", required=True)
@@ -941,6 +957,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_replay.add_argument("--policy", required=True, help="the policy the run was governed by")
     p_replay.add_argument("--max-calls", type=int, default=0,
                           help="the allowance the run declared, so a budget refusal can be checked")
+    p_replay.add_argument("--results", default=None,
+                          help="result store to verify tool_result lines against")
     p_replay.set_defaults(func=cmd_replay)
 
     p_score = sub.add_parser("score", help="compute S, V and O for a recorded run")

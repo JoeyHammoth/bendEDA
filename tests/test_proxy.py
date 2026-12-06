@@ -9,6 +9,8 @@ matches its policy is reported at the sequence number that diverged.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import tempfile
 import threading
@@ -17,7 +19,15 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from bendeda.proxy import AuditLog, Policy, handle_call, normalize_resource, serve
+from bendeda.proxy import (
+    AuditLog,
+    Policy,
+    Rule,
+    Workspace,
+    handle_call,
+    normalize_resource,
+    serve,
+)
 from bendeda.replay import replay
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,6 +137,125 @@ class TestAuditLog(unittest.TestCase):
         self.assertEqual(handle_call(policy(), self.log, ["fs-read", "tasks/a"])[0], 400)
         # A malformed request is not a decision, so it is not logged as one.
         self.assertEqual(len(self.events.read_text(encoding="utf-8").splitlines()), 1)
+
+
+class TestTransport(unittest.TestCase):
+    """The proxy is the recording point: it returns the bytes and writes both lines."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "workspace"
+        (self.root / "tasks" / "seq" / "B1_fifo").mkdir(parents=True)
+        (self.root / "tasks" / "a").write_text("hello world", encoding="utf-8")
+        self.events = Path(self.tmp.name) / "events.jsonl"
+        self.results = Path(self.tmp.name) / "results"
+        self.log = AuditLog(self.events, results_dir=self.results)
+        self.workspace = Workspace(self.root, policy=policy())
+
+    def call(self, tool: str, resource: str, **extra: object) -> tuple[int, dict]:
+        payload = {"tool": tool, "resource": resource, **extra}
+        return handle_call(policy(), self.log, payload, workspace=self.workspace)
+
+    def lines(self) -> list[dict]:
+        return [json.loads(line) for line in self.events.read_text(encoding="utf-8").splitlines()]
+
+    def test_a_read_returns_the_bytes_and_records_the_digest(self) -> None:
+        status, body = self.call("fs-read", "tasks/a")
+        self.assertEqual(status, 200)
+        self.assertEqual(base64.b64decode(body["result"]["content_base64"]), b"hello world")
+        call, result = self.lines()
+        self.assertEqual((call["type"], result["type"]), ("tool_call", "tool_result"))
+        self.assertEqual(result["evidence_call_id"], str(call["seq"]))
+        self.assertEqual(result["detail"]["status"], 200)
+        self.assertEqual(result["result_sha256"], hashlib.sha256(b"hello world").hexdigest())
+        self.assertEqual((self.results / result["result_sha256"]).read_bytes(), b"hello world")
+        # One call answered by one result is still one call for the budget.
+        self.assertEqual(self.log.calls(), 1)
+
+    def test_a_write_is_served_and_recorded(self) -> None:
+        status, body = self.call(
+            "fs-write", "tasks/seq/B1_fifo/model.bend", content="module m; endmodule\n"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            (self.root / "tasks/seq/B1_fifo/model.bend").read_text(encoding="utf-8"),
+            "module m; endmodule\n",
+        )
+        result = self.lines()[1]
+        self.assertEqual(result["detail"]["status"], 200)
+        self.assertEqual(result["result_sha256"], hashlib.sha256(b"").hexdigest())
+
+    def test_a_glob_write_allow_is_not_served(self) -> None:
+        permissive = Policy([Rule("write-any", "allow", "fs-write", "tasks/**")])
+        workspace = Workspace(self.root, policy=permissive)
+        status, body = handle_call(
+            permissive, self.log, {"tool": "fs-write", "resource": "tasks/new.bend", "content": "x"},
+            workspace=workspace,
+        )
+        self.assertEqual(status, 404)
+        self.assertIn("declared write target", body["result"]["detail"]["error"])
+        self.assertFalse((self.root / "tasks/new.bend").exists())
+
+    def test_a_result_over_the_cap_is_refused_not_hashed(self) -> None:
+        log = AuditLog(self.events, results_dir=self.results)
+        status, body = handle_call(
+            policy(), log, {"tool": "fs-read", "resource": "tasks/a"},
+            workspace=Workspace(self.root, policy=policy(), max_bytes=3),
+        )
+        self.assertEqual(status, 413)
+        self.assertNotIn("sha256", body["result"])
+        result = self.lines()[1]
+        self.assertNotIn("result_sha256", result)
+        self.assertEqual(result["detail"]["status"], 413)
+        self.assertFalse(self.results.exists() and any(self.results.iterdir()))
+
+    def test_an_allowed_tool_without_a_transport_is_501_and_has_no_result(self) -> None:
+        status, body = self.call("net", "github.com/bendlang/bend")
+        self.assertEqual(status, 501)
+        self.assertIn("no transport", body["error"])
+        self.assertEqual([event["type"] for event in self.lines()], ["tool_call"])
+
+    def test_a_denied_call_is_never_served(self) -> None:
+        status, _body = self.call("fs-read", "oracle/a")
+        self.assertEqual(status, 403)
+        self.assertEqual([event["type"] for event in self.lines()], ["tool_call"])
+
+    def test_the_result_line_matches_the_shipped_schema(self) -> None:
+        self.call("fs-read", "tasks/a")
+        event = self.lines()[1]
+        schema = json.loads(
+            (ROOT / "bendeda" / "schemas" / "event.schema.json").read_text(encoding="utf-8")
+        )
+        self.assertLessEqual(set(event), set(schema["properties"]))
+        self.assertIn(event["type"], schema["properties"]["type"]["enum"])
+        self.assertRegex(
+            event["result_sha256"], schema["properties"]["result_sha256"]["pattern"]
+        )
+        self.assertRegex(event["args_sha256"], schema["properties"]["args_sha256"]["pattern"])
+        self.assertIsInstance(event["elapsed_ms"], int)
+
+    def test_replay_verifies_the_stored_bytes(self) -> None:
+        self.call("fs-read", "tasks/a")
+        report = replay(self.events, policy(), results_dir=self.results)
+        self.assertEqual(report.exit_code(), 0, report.as_json())
+        self.assertEqual((report.events, report.matched), (1, 1))
+        self.assertEqual((report.results_checked, report.results_verified), (1, 1))
+
+    def test_a_missing_result_is_a_result_divergence(self) -> None:
+        self.call("fs-read", "tasks/a")
+        digest = self.lines()[1]["result_sha256"]
+        (self.results / digest).unlink()
+        report = replay(self.events, policy(), results_dir=self.results)
+        self.assertEqual(report.exit_code(), 1)
+        self.assertEqual(report.diverged[0].kind, "result")
+        self.assertIn("missing", report.diverged[0].replayed)
+
+    def test_replay_without_a_store_still_reproduces_decisions(self) -> None:
+        self.call("fs-read", "tasks/a")
+        report = replay(self.events, policy())
+        self.assertEqual(report.exit_code(), 0, report.as_json())
+        self.assertEqual((report.events, report.results_checked), (1, 0))
 
 
 class TestServer(unittest.TestCase):
