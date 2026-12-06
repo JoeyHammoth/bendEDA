@@ -1,10 +1,11 @@
 # What `tf run` has to compute
 
 Issue: LA7 (`bendeda tf run`, Phase 1.7). This note is the design, not the
-implementation: `bendeda/cli.py` still routes `tf run` to `_todo`, which exits 3 with
-"10k traces per law, verdict agreement". Writing the design first is the point of the
-followup — the metric decides the harness, and a harness written before the metric is
-a number looking for a definition.
+implementation, and was written while `bendeda/cli.py` still routed `tf run` to
+`_todo`. Writing the design first is the point of the followup — the metric decides
+the harness, and a harness written before the metric is a number looking for a
+definition. Steps 1-4 now exist; the status paragraphs at the end record what each
+one measured and the limits that carry forward.
 
 ## The metric, as specified
 
@@ -144,8 +145,8 @@ nothing to read that it did not invent.
 - A disagreement is reported with the trace id and the cycle, so it can be replayed
   with `bendeda`'s existing determinism: same seed, same trace, same two verdicts.
 - The exit codes follow the gate convention already in place: 0 thresholds met, 1 below
-  threshold (a finding about the package), 3 not implemented. `tf run` today exits 3,
-  and this note is what a later implementation has to satisfy to exit 0.
+  threshold (a finding about the package), 3 nothing measured. This note is what the
+  implementation has to satisfy to exit 0.
 
 ## What this does not measure
 
@@ -222,4 +223,30 @@ trace's first failure its own. And `p_reset_empty` needs `rst_n` asserted mid-ru
 which the trace alphabet does not yet produce, so FIFO-F-11 would be an unexercised
 row — a `null`, not agreement — until a reset is part of the stimulus.
 
-`tf run` still exits 3 until step 4 joins the two sides.
+**Step 4 (2026-12-06).** `bendeda/tf_run.py` joins the two sides: one row per law,
+`tf = agreed / comparable`, where a comparable instance is a (law, trace, cycle) both
+sides observed. A failed assertion stops the simulation, so cycles after it are
+excluded for the other laws rather than counted as agreement; at the failing cycle
+only the assertion that fired is observable, so another law there is excluded too. An
+assertion that fires where the plan does not name the law is reported as `unplanned`
+and fails the run rather than being averaged in: on the reference design that is a
+plan or translation defect, on a broken design it can be the design diverging from
+the model upstream.
+
+`Reset` is now in the trace alphabet on both sides — the driver applies the model's
+`reset`, and the bench drives `rst_n` from one extra stimulus bit after the declared
+ports — so FIFO-F-11 is exercised: 17 comparable cycles in a 40-trace run, all
+agreeing on the reference. The invariant plans name `Reset` too, because an invariant
+is about every state, and without it those rows would silently drop the reset cycles.
+
+The corpus's `m01_pop_keeps_count` is the negative control: over 40 traces of 8 cycles
+FIFO-F-06 has 10 disagreements in 12 comparable cycles (`tf = 0.167`), the run's mean
+is 0.898 and it exits 1; the reference exits 0 on every law it exercises. FIFO-F-16's
+`unplanned` firing in that run is the mutant's state, not the reference's, having
+diverged before the cycle the plan names.
+
+Two limits remain. The command defaults to 200 traces because each trace is its own
+simulator process; the 10,000-trace admission run needs a batch transport that does
+not exist yet, and the report carries the count it actually used. And only random
+traces are run: the definition also includes mutated-model traces, and the compiled
+mutant does not exist yet.

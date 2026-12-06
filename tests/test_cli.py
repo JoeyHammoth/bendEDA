@@ -45,7 +45,6 @@ class TestHonestStubs(unittest.TestCase):
     def test_planned_commands_exit_three(self) -> None:
         for argv in (
             ["law", "translate", "LAWS.bend"],
-            ["tf", "run", "--all"],
             ["gate", "run", "conformance"],
             ["bundle", "verify", "x"],
         ):
@@ -53,6 +52,12 @@ class TestHonestStubs(unittest.TestCase):
             self.assertEqual(code, EXIT_NOT_IMPLEMENTED, msg=f"{argv} should not report success")
             self.assertIn("not implemented yet", err)
             self.assertEqual(out, "")
+
+    def test_tf_run_needs_the_design_it_would_simulate(self) -> None:
+        code, out, err = run("tf", "run", "tasks/seq/B1_fifo")
+        self.assertEqual(code, EXIT_USAGE)
+        self.assertIn("--dut", err)
+        self.assertEqual(out, "")
 
     def test_law_subcommand_without_action_is_usage_error(self) -> None:
         code, _, _ = run("law")

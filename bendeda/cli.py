@@ -248,6 +248,79 @@ def cmd_replay(args: argparse.Namespace) -> int:
     return report.exit_code()
 
 
+def cmd_tf_run(args: argparse.Namespace) -> int:
+    from bendeda import tf_run
+
+    if not args.task:
+        print("bendeda tf run: a task package is required", file=sys.stderr)
+        return EXIT_USAGE
+    if not args.dut or not args.spec:
+        print(
+            "bendeda tf run: --dut <dut.sv> and --spec <port manifest> are required; "
+            "the RTL side needs both the design and the ports it is driven through",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    try:
+        report = tf_run.run(
+            args.task,
+            dut=args.dut,
+            spec=args.spec,
+            traces=args.traces,
+            cycles=args.cycles,
+            seed=args.seed,
+            image=args.image or conformance.DEFAULT_IMAGE,
+            docker=args.docker,
+            reset_cycles=args.reset_cycles,
+            build_timeout=args.timeout,
+            run_timeout=args.timeout,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"bendeda tf run: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    except RuntimeError as exc:
+        # A build or a simulation that failed is nothing measured, not a bad
+        # invocation; exit 3 keeps it apart from a finding about the package.
+        print(f"bendeda tf run: nothing measured: {exc}", file=sys.stderr)
+        return EXIT_NOT_IMPLEMENTED
+
+    payload = report.as_json()
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8", newline="")
+    if args.json:
+        print(text, end="")
+    elif not args.quiet:
+        print(
+            f"tf run {report.task}: {report.traces} trace(s) x {report.cycles} cycle(s), "
+            f"seed {report.seed}, image {report.image}"
+        )
+        for row in report.rows:
+            value = "null" if row.tf is None else f"{row.tf:.4f}"
+            print(
+                f"  {row.id:<10} {row.sva:<28} exercised {row.exercised:>6}  "
+                f"agreed {row.agreed:>6}  disagreed {row.disagreed:>3}  tf {value}"
+                + (f"  ({row.note})" if row.note else "")
+            )
+        for assertion in report.untranslated:
+            print(f"  untranslated assertion: {assertion}", file=sys.stderr)
+        for problem in report.problems:
+            print(f"  problem: {problem}", file=sys.stderr)
+        mean = "null" if report.mean is None else f"{report.mean:.4f}"
+        minimum = "null" if report.minimum is None else f"{report.minimum:.4f}"
+        print(
+            f"tf: mean {mean} (>= {tf_run.THRESHOLD_MEAN}), min {minimum} "
+            f"(>= {tf_run.THRESHOLD_MIN}); exit {report.exit_code()}"
+        )
+        if report.traces < 10000:
+            print(
+                "  note: this is a development sample; an admission run needs 10,000 "
+                "traces (one simulator process per trace at present)",
+                file=sys.stderr,
+            )
+    return report.exit_code()
+
+
 def cmd_proxy_decide(args: argparse.Namespace) -> int:
     from bendeda.proxy import Policy
 
@@ -728,9 +801,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_tf = sub.add_parser("tf", help="translation-fidelity operations")
     tf_sub = p_tf.add_subparsers(dest="tf_command", metavar="<subcommand>")
     sp = tf_sub.add_parser("run", help="compute translation fidelity for a task")
-    sp.add_argument("task", nargs="?")
-    sp.add_argument("--all", action="store_true")
-    sp.set_defaults(func=lambda _a: _todo("tf run", "10k traces per law, verdict agreement", "Phase 1.7"))
+    sp.add_argument("task", nargs="?", help="task package with LAWS.bend, model.bend and props_locked.sv")
+    sp.add_argument("--dut", default=None, help="the design the pack is instantiated in (dut.sv)")
+    sp.add_argument("--spec", default=None, help="the design's port manifest (the plan's dut.json)")
+    sp.add_argument("--traces", type=int, default=200,
+                    help="random traces per run (default 200; admission needs 10,000)")
+    sp.add_argument("--cycles", type=int, default=8, help="cycles per trace (default 8)")
+    sp.add_argument("--seed", type=int, default=20261128)
+    sp.add_argument("--image", default=None, help="simulator image (default: the pinned oss-cad image)")
+    sp.add_argument("--docker", default="docker")
+    sp.add_argument("--reset-cycles", type=int, default=2)
+    sp.add_argument("--timeout", type=int, default=900, help="seconds per build and per trace")
+    sp.add_argument("--out", default=None, help="write the full report as JSON")
+    sp.add_argument("--json", action="store_true")
+    sp.add_argument("--quiet", action="store_true")
+    sp.set_defaults(func=cmd_tf_run)
 
     p_canary = sub.add_parser("canary", help="run the checker negative-control suite")
     p_canary.add_argument("--image", default="pinned", help="checker image (default: the pinned Bend image)")
