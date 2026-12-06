@@ -74,10 +74,9 @@ proxy: listening on http://127.0.0.1:8765, default deny, 5 rule(s), serving fs, 
   would leave the allowlist the decision was made under. There is no
   resolution-time filter for private addresses: a rule that names one is served.
   `--no-net` keeps the old behaviour: decided, answered 501, no result line. The
-  proxy needs a route for this to return anything: run from the host it has one, but
-  the runner's proxy container is attached only to the internal network, so a `net`
-  call inside the sandbox answers 502 until it is dual-homed. That wiring is the
-  rest of #15's container work, not a missing branch here.
+  proxy needs a route for this to return anything: run from the host it has one, and
+  the runner attaches it to an ordinary bridge network as a second leg, so a `net`
+  call inside the sandbox is served while the agent's only network stays internal.
 - **MCP** tools are served through a pinned stdio server, one process per call, with
   the real `initialize` → `notifications/initialized` → `tools/call` handshake. The
   program comes from `--mcp` (`{"tools": {"bend-mcp": ["python", "-m", ...]}}`),
@@ -90,18 +89,25 @@ proxy: listening on http://127.0.0.1:8765, default deny, 5 rule(s), serving fs, 
   `replay --results` checks them exactly as it checks a file read, and `rf` can
   serve them to a re-run.
 
-## The runner: one mount, one network
+## The runner: one mount, one network for the agent
 
-`bendeda runner plan` prints the sandbox and starts nothing. `bendeda runner check`
-inspects a running container and reports every way it is not the sandbox the issue
-asks for: attached to another network, attached to host networking, mounting anything
-besides the workspace, or mounting a directory that contains the oracle.
+`bendeda runner plan` prints the sandbox and starts nothing. It creates the internal
+network with no gateway, an ordinary bridge network for the proxy's egress leg, the
+proxy on the internal network, a `docker network connect` that attaches the egress
+leg, and the agent on the internal network alone. `bendeda runner check` inspects a
+running container and reports every way it is not the sandbox the issue asks for:
+attached to another network, attached to host networking, mounting anything besides
+the workspace, or mounting a directory that contains the oracle. Checked with
+`--egress`, the container must be on exactly the two legs, and the egress network must
+not be internal — a second leg with no route would make `net` a promise.
 
 ```console
 $ bendeda runner plan --workspace tasks --policy tests/fixtures/proxy/policy.json \
     --events .bend-cache/events/run.jsonl
 $ bendeda runner check bendeda-agent-demo --workspace tasks --oracle oracle_sealed
-runner check: bendeda-agent-demo is attached only to bendeda-offline and mounts only .../tasks
+runner check: bendeda-agent-demo is attached to bendeda-offline and mounts only .../tasks
+$ bendeda runner check bendeda-policy-proxy --egress bendeda-egress
+runner check: bendeda-policy-proxy is attached to bendeda-offline and bendeda-egress; the egress leg has a route
 $ echo $?
 0
 ```
@@ -113,6 +119,12 @@ agent: urllib.request.urlopen('http://github.com')  → blocked: URLError (name 
 agent → proxy: fs-read seq/B1_fifo/spec.md   → 200, rule read-workspace
 agent → proxy: fs-read ../oracle_sealed/x    → 403, rule escape
 ```
+
+Measured again on 2026-12-06 with the dual-homed runner: `docker inspect` reported
+`bendeda-policy-proxy` on `bendeda-offline` and `bendeda-egress`, `bendeda-agent` on
+`bendeda-offline` only, both `runner check` invocations exited 0 (the agent with a
+workspace, the proxy with `--egress`), the agent's request to `http://github.com` still
+failed to resolve, and `runner down` removed both networks.
 
 The same check on the repository root instead of `tasks/` fails, correctly: the
 oracle is inside that mount, so it is reachable. Getting that verdict right needed
@@ -137,7 +149,7 @@ $ <proxy call: fs-read seq/B1_fifo/spec.md>      → 200
 $ <proxy call: fs-read ../oracle_sealed/x>       → HTTPError 403: Forbidden
 
 $ bendeda runner down
-runner down: removed the agent, the proxy and the network bendeda-offline
+runner down: removed the agent, the proxy and the networks bendeda-offline and bendeda-egress
 ```
 
 Every failure path in `up` tears down before it raises. That is not tidiness: an

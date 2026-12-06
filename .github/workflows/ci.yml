@@ -312,11 +312,26 @@ jobs:
     runs-on: [self-hosted, linux, bendeda-tools]
     steps:
       - uses: actions/checkout@v7
-      - name: Law lint, model mutation, canary suite, translation fidelity
-        run: |
-          bendeda canary --image pinned
-          bendeda law lint tasks --recursive
-          bendeda tf run --all
+      - name: Install the package (the job must run this checkout)
+        # A globally installed `bendeda` would be whatever the runner last saw; the
+        # gates have to run the commit the pull request is about, the same rule the
+        # harness image check applies inside the sandbox.
+        run: python -m pip install --no-deps -e .
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Fetch the pinned compiler sources and verify digests
+        # `tf run`'s model side runs the pinned Bend sources through Bun, while its
+        # simulator side uses the pinned image. `canary --image pinned` needs neither
+        # the host Bun nor the sources; fetching them here keeps the job one place.
+        run: python tools/fetch_bend.py
+      - name: Law lint, canary suite, translation fidelity
+        env:
+          BENDEDA_BUN: bun
+          BENDEDA_BEND_CLI: .bend-cache/bend-2.0.40/bend2/main.ts
+        # The command list lives in tools/eda_gates.py so this job and
+        # `make eda-gates` cannot disagree about what the gates are.
+        run: python tools/eda_gates.py
 
   # The full agent run matrix is never run in CI: it is expensive, stochastic and
   # needs local models. It runs on the study host and publishes bundles as release

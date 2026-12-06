@@ -4,7 +4,7 @@
 
 PY ?= python
 
-.PHONY: help install test lint hygiene validate site-check vectors bend-fetch all clean
+.PHONY: help install test lint hygiene validate site-check vectors bend-fetch eda-gates all clean
 
 help:
 	@echo "make install     install the package in editable mode with dev extras"
@@ -14,6 +14,7 @@ help:
 	@echo "make validate    validate schemas and task packages"
 	@echo "make site-check  structural checks on the GitHub Pages site"
 	@echo "make vectors     compile the fixture and run the L1 trace gate (needs bun)"
+	@echo "make eda-gates   the three gates the tools runner runs (needs bun and Docker)"
 	@echo "make all         test + hygiene + validate + site-check"
 
 install:
@@ -41,6 +42,9 @@ site-check:
 
 bend-fetch:
 	$(PY) tools/fetch_bend.py
+
+eda-gates: bend-fetch
+	$(PY) tools/eda_gates.py
 
 vectors: bend-fetch
 	$(PY) -m bendeda conformance compile 		--model experiments/fixtures/toy_counter/model.bend --out .bend-cache/out/model.mjs

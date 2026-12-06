@@ -274,3 +274,13 @@ translation defect; the run reports it and cannot yet tell the two apart from th
 trace alone. The mutant run is 500 traces rather than the 10,000-trace admission
 run, because the definition specifies one engineered mutant and the corpus does not
 ship a trace set per mutant; scaling it is the same command with `--traces 10000`.
+
+**The 10,000-trace mutant run, attempted (2026-12-06).** The same command with
+`--traces 10000 --batch 250` was started against `m01_pop_keeps_count` and stopped
+before it wrote a report. The measured cost is file I/O, not simulation: ten
+stimulus copies through the Docker Desktop bind mount took 1.58 s (about 0.16 s per
+file), while ten 8-cycle simulator processes took 0.025 s in total. At the observed
+cadence of about 3.5 minutes per 250-trace batch, 10,000 traces would take roughly
+2.5 hours on this Windows host, so the negative control stays at 500 traces above and
+the reference remains the 10,000-trace admission run. The command is unchanged; a
+Linux host with a native filesystem is where to spend the two hours.

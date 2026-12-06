@@ -1,17 +1,41 @@
 # The self-hosted tools runner (issue #12)
 
 The `bend-and-eda` job runs the gates that need Bend and the OSS CAD Suite in the
-same place: law lint, model mutation, the canary suite and translation fidelity.
-It is skipped until a runner exists, and the skip is deliberate — a gate that
-cannot run must not report a pass.
+same place: law lint, the canary suite and translation fidelity. It is skipped until
+a runner exists, and the skip is deliberate — a gate that cannot run must not report
+a pass.
 
 ## What is in the repository already
 
 - `.github/workflows/ci.yml` job `bend-and-eda`, `runs-on: [self-hosted, linux, bendeda-tools]`.
 - `if: vars.BENDEDA_TOOLS_RUNNER == 'true'` — the job stays skipped, never green,
   until the variable is set.
-- The job body: `bendeda canary --image pinned`, `bendeda law lint tasks --recursive`,
-  `bendeda tf run --all`.
+- The job body is `python tools/eda_gates.py`, run against an editable install of the
+  checkout (never a globally installed CLI). The script runs `canary --image pinned`,
+  `law lint tasks --recursive`, and `tf run` on one named package:
+
+  ```bash
+  python -m bendeda tf run tasks/seq/B1_fifo \
+    --dut experiments/corpus/b1_fifo_rtl/submission/dut.sv \
+    --spec experiments/corpus/b1_fifo_rtl/submission/dut.json \
+    --traces 10000 --batch 512
+  ```
+
+  The package is named rather than discovered, because a task package ships no RTL of
+  its own: the implementation is a submission. B1's corpus carries the reference
+  submission both gate calibrations already use, so that is the design TF is measured
+  against. A `--all` flag would have to invent that pairing; a CI job that invents it
+  stops measuring what its name says.
+
+- The job installs Bun and runs `tools/fetch_bend.py` first: `tf run`'s model side runs
+  the pinned Bend sources through Bun, while the simulator side uses
+  `bendeda/oss-cad:2026-11-20`. `canary --image pinned` needs neither, but the whole
+  gate set is one job so there is one place to look when it is red.
+
+- `make eda-gates` calls the same script after `bend-fetch`. Where `make` is absent
+  (including the Windows host this was developed on), run
+  `python tools/eda_gates.py` directly; it expects `BENDEDA_BUN` and
+  `BENDEDA_BEND_CLI` to point at the pinned sources.
 
 ## What needs a host
 

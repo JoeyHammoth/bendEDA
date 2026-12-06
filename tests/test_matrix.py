@@ -49,6 +49,9 @@ class TestEnvironment(unittest.TestCase):
         self.assertEqual(record["bend_release"], "2.0.40")
         self.assertEqual(record["agent_image"]["digest"], "sha256:abc123")
         self.assertEqual(record["bendeda"], "0.0.1")
+        self.assertEqual(
+            record["networks"], {"internal": "bendeda-offline", "egress": "bendeda-egress"}
+        )
 
     def test_a_missing_image_is_recorded_as_absent(self) -> None:
         from bendeda.matrix import environment

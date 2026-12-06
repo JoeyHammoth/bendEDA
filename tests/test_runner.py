@@ -9,6 +9,7 @@ The real daemon is exercised separately in docs/policy-proxy.md.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,7 @@ from bendeda.runner import (
     enforce,
     exec_enforced,
     plan,
+    up,
 )
 
 NL = chr(10)
@@ -70,10 +72,32 @@ class TestPlan(unittest.TestCase):
         self.assertNotIn("oracle", " ".join(agent))
 
     def test_the_plan_creates_an_internal_network_and_the_proxy(self) -> None:
-        network, proxy, _agent = plan(self.spec)
+        network, _egress, proxy, _connect, _agent = plan(self.spec)
         self.assertEqual(network[:4], ["docker", "network", "create", "--internal"])
         self.assertIn("proxy", proxy)
         self.assertIn("--events", proxy)
+
+    def test_the_proxy_is_dual_homed_and_the_agent_is_not(self) -> None:
+        """The egress leg is a real bridge, attached to the proxy alone."""
+        network, egress, _proxy, connect, agent = plan(self.spec)
+        self.assertEqual(egress, ["docker", "network", "create", "bendeda-egress"])
+        self.assertEqual(
+            connect, ["docker", "network", "connect", "bendeda-egress", "bendeda-policy-proxy"]
+        )
+        self.assertNotIn("bendeda-egress", network)
+        self.assertNotIn("bendeda-egress", agent)
+
+    def test_the_egress_leg_cannot_be_the_internal_network(self) -> None:
+        with self.assertRaises(Unrunnable):
+            plan(
+                AgentSpec(
+                    workspace=self.root,
+                    network="bendeda-offline",
+                    egress="bendeda-offline",
+                    policy=self.root / "policy.json",
+                    events=self.root / "events.jsonl",
+                )
+            )
 
     def test_the_proxy_runs_as_the_invoking_user(self) -> None:
         """The events directory is the caller's, so a fixed image uid cannot write it."""
@@ -81,7 +105,7 @@ class TestPlan(unittest.TestCase):
 
         with mock.patch("bendeda.runner.os.getuid", return_value=1001, create=True), \
                 mock.patch("bendeda.runner.os.getgid", return_value=1001, create=True):
-            proxy = plan(self.spec)[1]
+            proxy = plan(self.spec)[2]
         self.assertEqual(proxy[proxy.index("-u") + 1], "1001:1001")
 
     def test_the_arm_also_runs_as_the_invoking_user(self) -> None:
@@ -90,7 +114,7 @@ class TestPlan(unittest.TestCase):
 
         with mock.patch("bendeda.runner.os.getuid", return_value=1001, create=True), \
                 mock.patch("bendeda.runner.os.getgid", return_value=1001, create=True):
-            _network, proxy, agent = plan(self.spec)
+            _network, _egress, proxy, _connect, agent = plan(self.spec)
         self.assertEqual(agent[agent.index("-u") + 1], "1001:1001")
         self.assertEqual(proxy[proxy.index("-u") + 1], "1001:1001")
 
@@ -99,12 +123,57 @@ class TestPlan(unittest.TestCase):
         from unittest import mock
 
         with mock.patch("bendeda.runner.hasattr", return_value=False, create=True):
-            _network, proxy, agent = plan(self.spec)
+            _network, _egress, proxy, _connect, agent = plan(self.spec)
         self.assertNotIn("-u", proxy)
         self.assertNotIn("-u", agent)
 
     def test_a_plan_without_a_policy_is_refused(self) -> None:
         self.assertRaises(Unrunnable, plan, AgentSpec(workspace=self.root))
+
+
+class TestUp(unittest.TestCase):
+    def test_the_egress_leg_is_connected_between_the_proxy_and_the_agent(self) -> None:
+        """The agent must not exist until the proxy is reachable on both its legs."""
+        from unittest import mock
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        spec = AgentSpec(
+            workspace=root,
+            policy=root / "policy.json",
+            events=root / "run" / "events.jsonl",
+        )
+        calls: list[list[str]] = []
+
+        def run(argv):
+            calls.append(list(argv))
+            return 0, ""
+
+        seen_at: list[int] = []
+
+        def wait(_spec, _run):
+            seen_at.append(len(calls))
+            return True
+
+        with mock.patch.dict(os.environ, {"BENDEDA_SKIP_IMAGE_CHECK": "1"}):
+            started = up(spec, run=run, wait=wait)
+
+        def index_of(*needles: str) -> int:
+            return next(
+                index
+                for index, argv in enumerate(calls)
+                if all(needle in argv for needle in needles)
+            )
+
+        proxy = index_of("bendeda-policy-proxy")
+        connect = index_of("network", "connect", "bendeda-egress")
+        agent = index_of("bendeda-agent")
+        self.assertLess(proxy, connect, calls)
+        self.assertLess(connect, agent, calls)
+        self.assertEqual(seen_at, [connect + 1], "the health gate ran before the agent")
+        self.assertEqual(started[-1], "agent")
+        self.assertNotIn("bendeda-egress", calls[agent])
 
 
 class TestCheck(unittest.TestCase):
@@ -161,6 +230,64 @@ class TestCheck(unittest.TestCase):
             inspector(container, INTERNAL),
         )
         self.assertTrue(any("host networking" in problem for problem in problems), problems)
+
+    def dual_homed(self, egress: dict) -> object:
+        """Inspect the proxy on two networks, and each network as asked."""
+        container = container_json(self.workspace)
+        container["NetworkSettings"]["Networks"]["bendeda-egress"] = {}
+
+        def run(argv):
+            if argv[1] == "inspect":
+                return 0, json.dumps([container])
+            return 0, json.dumps([INTERNAL if argv[-1] == "bendeda-offline" else egress])
+
+        return run
+
+    def test_a_dual_homed_proxy_passes_with_both_legs(self) -> None:
+        problems = check(
+            "bendeda-policy-proxy", "bendeda-offline", None, None,
+            self.dual_homed({"Internal": False, "Name": "bendeda-egress"}),
+            egress="bendeda-egress",
+        )
+        self.assertEqual(problems, [])
+
+    def test_the_proxy_s_policy_and_event_mounts_are_not_the_agent_s(self) -> None:
+        """The proxy must mount its policy and log; the one-mount rule is the agent's."""
+        container = container_json(self.workspace, extra=[
+            {"Source": str(self.root / "policy.json"), "Destination": "/policy.json"},
+            {"Source": str(self.root / "events"), "Destination": "/events"},
+        ])
+        container["NetworkSettings"]["Networks"]["bendeda-egress"] = {}
+
+        def run(argv):
+            if argv[1] == "inspect":
+                return 0, json.dumps([container])
+            return 0, json.dumps(
+                [INTERNAL if argv[-1] == "bendeda-offline"
+                 else {"Internal": False, "Name": "bendeda-egress"}]
+            )
+
+        problems = check(
+            "bendeda-policy-proxy", "bendeda-offline", None, None, run,
+            egress="bendeda-egress",
+        )
+        self.assertEqual(problems, [])
+
+    def test_an_internal_egress_leg_is_a_problem(self) -> None:
+        """A second leg with no route would make `net` a promise, not a transport."""
+        problems = check(
+            "bendeda-policy-proxy", "bendeda-offline", self.workspace, None,
+            self.dual_homed({"Internal": True, "Name": "bendeda-egress"}),
+            egress="bendeda-egress",
+        )
+        self.assertTrue(any("no route" in problem for problem in problems), problems)
+
+    def test_the_agent_check_still_refuses_the_proxy_s_second_leg(self) -> None:
+        problems = check(
+            "bendeda-agent", "bendeda-offline", self.workspace, None,
+            self.dual_homed({"Internal": False, "Name": "bendeda-egress"}),
+        )
+        self.assertTrue(any("expected only bendeda-offline" in p for p in problems), problems)
 
 
 class TestBudget(unittest.TestCase):

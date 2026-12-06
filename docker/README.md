@@ -21,8 +21,9 @@ matrix cell writes those facts to `environment.json` beside its score:
   A local source run says `image: none (local source pin)` rather than borrowing a
   digest it never used. The module is `bendeda/provenance.py`; the record is
   asserted in `tests/test_provenance.py`. A matrix cell writes the same facts to
-  `environment.json` in its bundle — `bendeda` version, `bend_release`, and the agent
-  and simulator image digests — asserted in `tests/test_matrix.py`.
+  `environment.json` in its bundle — `bendeda` version, `bend_release`, the agent and
+  simulator image digests, and both proxy legs (`networks.internal` and
+  `networks.egress`) — asserted in `tests/test_matrix.py`.
 - **The harness image now builds offline.** `docker build --network=none -f
   docker/Dockerfile.harness` succeeds: Node is copied from
   `node:20-bookworm-slim` instead of installed with `apt-get`, and the package is

@@ -393,12 +393,13 @@ def cmd_proxy_serve(args: argparse.Namespace) -> int:
 
 def _runner_spec(args: argparse.Namespace):
     """One spec shape for every runner subcommand, so they cannot drift apart."""
-    from bendeda.runner import AgentSpec
+    from bendeda.runner import DEFAULT_EGRESS, AgentSpec
 
     return AgentSpec(
         workspace=Path(args.workspace),
         image=getattr(args, "image", "bendeda/harness:0.0.1"),
         network=args.network,
+        egress=getattr(args, "egress", None) or DEFAULT_EGRESS,
         policy=Path(args.policy) if getattr(args, "policy", None) else None,
         events=Path(args.events) if getattr(args, "events", None) else None,
     )
@@ -424,20 +425,35 @@ def cmd_runner_plan(args: argparse.Namespace) -> int:
 def cmd_runner_check(args: argparse.Namespace) -> int:
     from bendeda.runner import check
 
+    if not args.egress and not args.workspace:
+        print(
+            "runner check: --workspace is required for the agent; pass --egress to "
+            "check the proxy instead",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
     problems = check(
         args.container,
         args.network,
-        Path(args.workspace),
+        Path(args.workspace) if args.workspace else None,
         Path(args.oracle) if args.oracle else None,
+        egress=args.egress,
     )
     for problem in problems:
         print(f"runner check: {problem}", file=sys.stderr)
     if problems:
         return 1
-    print(
-        f"runner check: {args.container} is attached only to {args.network} and mounts "
-        f"only {args.workspace}"
-    )
+    legs = args.network if not args.egress else f"{args.network} and {args.egress}"
+    if args.egress:
+        print(
+            f"runner check: {args.container} is attached to {legs}; "
+            "the egress leg has a route"
+        )
+    else:
+        print(
+            f"runner check: {args.container} is attached to {legs} and mounts "
+            f"only {args.workspace}"
+        )
     return EXIT_OK
 
 
@@ -465,7 +481,10 @@ def cmd_runner_up(args: argparse.Namespace) -> int:
     except (SandboxError, OSError) as exc:
         print(f"bendeda runner up: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    print(f"runner up: started {', '.join(started)} on {spec.network}")
+    print(
+        f"runner up: started {', '.join(started)} on {spec.network} "
+        f"(proxy egress: {spec.egress})"
+    )
     print(f"runner up: the agent mounts only {spec.workspace} and reaches only {spec.events and 'the proxy'}")
     return EXIT_OK
 
@@ -526,7 +545,10 @@ def cmd_runner_down(args: argparse.Namespace) -> int:
         print(f"runner down: {problem}", file=sys.stderr)
     if problems:
         return EXIT_CHECK_FAILED
-    print(f"runner down: removed the agent, the proxy and the network {spec.network}")
+    print(
+        f"runner down: removed the agent, the proxy and the networks "
+        f"{spec.network} and {spec.egress}"
+    )
     return EXIT_OK
 
 
@@ -1008,23 +1030,31 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--workspace", default=".")
     sp.add_argument("--image", default="bendeda/harness:0.0.1")
     sp.add_argument("--network", default="bendeda-offline")
+    sp.add_argument("--egress", default="bendeda-egress",
+                    help="the proxy's second leg, with a route off the machine")
     sp.add_argument("--policy", help="proxy policy JSON")
     sp.add_argument("--events", help="audit log path the proxy writes")
     sp.set_defaults(func=cmd_runner_plan)
-    sp = runner_sub.add_parser("check", help="verify a running agent container")
+    sp = runner_sub.add_parser("check", help="verify a running agent or proxy container")
     sp.add_argument("container")
-    sp.add_argument("--workspace", required=True)
+    sp.add_argument("--workspace", default=None,
+                    help="the agent's only mount; omit it when checking the proxy")
     sp.add_argument("--network", default="bendeda-offline")
+    sp.add_argument("--egress", default=None,
+                   help="the proxy's second leg; omit it for the agent, which has one")
     sp.add_argument("--oracle", default=None, help="a path that must not be mounted")
     sp.set_defaults(func=cmd_runner_check)
     sp = runner_sub.add_parser("classify", help="budget exhaustion or exclusion, from a log")
     sp.add_argument("--events", required=True)
     sp.add_argument("--max-calls", type=int, default=400)
     sp.set_defaults(func=cmd_runner_classify)
-    sp = runner_sub.add_parser("up", help="start the sandbox: network, proxy, then agent")
+    sp = runner_sub.add_parser(
+        "up", help="start the sandbox: networks, proxy, egress leg, then agent"
+    )
     sp.add_argument("--workspace", default=".")
     sp.add_argument("--image", default="bendeda/harness:0.0.1")
     sp.add_argument("--network", default="bendeda-offline")
+    sp.add_argument("--egress", default="bendeda-egress")
     sp.add_argument("--policy", required=True, help="proxy policy JSON")
     sp.add_argument("--events", required=True, help="audit log the proxy writes")
     sp.set_defaults(func=cmd_runner_up)
@@ -1039,9 +1069,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="stop the sandbox after this many minutes")
     sp.add_argument("command", nargs=argparse.REMAINDER, help="the command; prefix with -- if it takes flags")
     sp.set_defaults(func=cmd_runner_exec)
-    sp = runner_sub.add_parser("down", help="remove the sandbox's containers and network")
+    sp = runner_sub.add_parser("down", help="remove the sandbox's containers and networks")
     sp.add_argument("--workspace", default=".")
     sp.add_argument("--network", default="bendeda-offline")
+    sp.add_argument("--egress", default="bendeda-egress")
     sp.set_defaults(func=cmd_runner_down)
 
     p_proxy = sub.add_parser("proxy", help="policy proxy for agent egress")

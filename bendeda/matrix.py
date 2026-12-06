@@ -27,6 +27,8 @@ from bendeda.proxy import Policy
 from bendeda.replay import submission_digest
 from bendeda.runner import (
     AGENT_NAME,
+    DEFAULT_EGRESS,
+    DEFAULT_NETWORK,
     AgentSpec,
     _run as docker_run,
     down,
@@ -246,12 +248,19 @@ def environment(
     versions: Path = Path("docker/versions.lock"),
     inspect=None,
     package_version: str | None = None,
+    network: str = DEFAULT_NETWORK,
+    egress: str = DEFAULT_EGRESS,
 ) -> dict[str, Any]:
     """What produced this run, named by digest rather than by tag.
 
     Issue #6's criterion 2 asks for the compiler version and the image digests in the
     run record. A tag can be rebuilt to point at other bytes; a digest cannot, which is
     why `docker image inspect` is asked rather than the name being copied.
+
+    Both proxy legs are recorded: the internal network the agent shares with the proxy,
+    and the egress network only the proxy joins. A result whose `net` calls were served
+    over one bridge and not another is not the same result, so the names belong in the
+    environment record beside the image digests.
     """
     inspect = inspect or docker_run
 
@@ -268,6 +277,7 @@ def environment(
         "bend_release": _bend_release(lock),
         "agent_image": {"name": agent_image, "digest": digest(agent_image)},
         "sim_image": {"name": sim_image, "digest": digest(sim_image)},
+        "networks": {"internal": network, "egress": egress},
     }
 
 
@@ -295,7 +305,9 @@ def default_deps() -> dict[str, Callable[..., Any]]:
         "down": down,
         "gates": gate_results,
         "score": score_bundle,
-        "environment": lambda matrix: environment(matrix.image, matrix.sim_image),
+        "environment": lambda matrix: environment(
+            matrix.image, matrix.sim_image, network=matrix.network
+        ),
     }
 
 

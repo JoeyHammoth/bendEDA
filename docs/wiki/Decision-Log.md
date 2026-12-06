@@ -4,6 +4,72 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-06 - LA7 is a joined number, and the negative control is a 500-trace run
+
+**Decided:** B1's LA7 row moves from `skip` to measured evidence from `bendeda tf
+run`, which evaluates each law's ground instance on the model side and observes the
+same trace in an assertion-enabled Verilator bench. The reference submission is the
+10,000-trace admission run; `m01_pop_keeps_count` is the negative control. The
+10,000-trace mutant run is recorded as not completed, not as a pass.
+
+**Why:** keeping `skip` once the two sides were joined would understate the gate, but
+reporting the mutant at 500 traces without saying so would turn a scaled run into an
+admission run. The number that matters is the pair: the reference at 1.0000, and the
+two count laws failing on a design whose pop-from-full keeps the occupancy at depth
+while the other 17 laws do not fire.
+
+**Cost:** the mutant control is 500 traces. On the Windows host used here the
+bind-mounted stimulus copy costs about 0.16 s per file — 1.58 s for ten files against
+0.025 s for ten 8-cycle simulations — so a 250-trace batch takes about 3.5 minutes
+and 10,000 traces would take roughly 2.5 hours. The command is unchanged; a Linux
+host with a native filesystem is where the admission-scale mutant belongs.
+
+**Evidence:** reference 10,000 traces x 8 cycles, seed 20261128: 19/19 laws
+exercised, 343,068 comparable law-cycles, mean 1.0000, min 1.0000, exit 0.
+`m01_pop_keeps_count`, 500 traces: mean 0.9141, min 0.1791, exit 1; FIFO-F-06
+`tf = 0.179` (24 agreed / 110 disagreed / 11 unplanned), FIFO-F-16 `tf = 0.189`
+(18/77/10), the other 17 laws 1.0000. The row is `tasks/seq/B1_fifo/README.md`; the
+measurements are in `docs/research/2026-11-28-tf-run-design.md`.
+
+---
+
+## 2026-12-06 - The proxy is dual-homed, and the agent still is not
+
+**Decided:** `bendeda runner up` creates two networks: the internal
+`bendeda-offline` (no gateway) that the agent and proxy share, and an ordinary
+`bendeda-egress` bridge that only the proxy joins. The proxy starts on the internal
+leg, `docker network connect` attaches the egress leg, the health gate must answer on
+the internal leg, and only then is the agent created. `runner check` checks the agent
+against exactly one network and the proxy against exactly both (`--egress`); it
+refuses an egress network that is itself internal. Every cell's `environment.json`
+records both names beside the image digests.
+
+**Why:** a proxy confined to the internal network cannot serve `net`: the call is
+decided, then answered 502, so the transport exists in the policy's story but not in
+the sandbox's. Giving the agent a second network would undo the property the runner
+is for; giving only the proxy a route keeps the agent's single, gateway-less network
+while making an allowed `net` call an answer. The ordering is the guarantee: the
+egress leg is attached and the proxy must answer `/health` before the agent exists,
+so a proxy that starts but cannot route is caught before the arm runs.
+
+**Cost:** the proxy is now reachable from the egress bridge by anything else on that
+bridge, so the policy — not the topology — is what constrains a `net` call. The proxy
+check does not apply the agent's exactly-one-mount rule (the proxy must mount its
+policy and event log); it still refuses an oracle-reachable mount. `plan` refuses an
+`--egress` value equal to the internal network, because a second leg that was the
+first would leave no route at all.
+
+**Evidence:** against Docker on 2026-12-06, `runner up` started `network, egress
+network, proxy, egress leg, agent`; `docker inspect` showed `bendeda-policy-proxy` on
+`bendeda-egress` and `bendeda-offline`, and `bendeda-agent` on `bendeda-offline`
+only; `runner check bendeda-agent --workspace tasks` and `runner check
+bendeda-policy-proxy --egress bendeda-egress` both exited 0; the agent could not
+resolve `http://github.com`; `runner down` removed both networks. The same wiring is
+covered without Docker in `tests/test_runner.py` (plan order, the connect command,
+the dual-home check, and refusal of an internal egress leg).
+
+---
+
 ## 2026-11-28 - The model-side TF verdict is generated from each law's claim
 
 **Decided:** `bendeda/tf.py` renders one function per translated law from that law's own
