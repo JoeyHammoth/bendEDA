@@ -14,5 +14,5 @@
 
 - [Repository](https://github.com/JoeyHammoth/bendEDA)
 - [Docs site](https://joeyhammoth.github.io/bendEDA/)
-- [Project board](https://github.com/users/JoeyHammoth/projects/8)
+- [Issues](https://github.com/JoeyHammoth/bendEDA/issues)
 - [Protocol (v0.4)](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md)
