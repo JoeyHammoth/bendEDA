@@ -4,6 +4,33 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-06 - The 10,000-trace mutant control is measured, not projected
+
+**Decided:** LA7's negative control moves from the 500-trace scaling run to the
+10,000-trace admission run, executed with the same command and seed on a native Linux
+filesystem (a GitHub-hosted `ubuntu-latest` runner). B1's LA7 row and the tf-run note
+record the result; the 500-trace numbers stay in the note as the smaller run they were.
+
+**Why:** the definition asks for 10,000 traces, and 500 was a cost-driven substitute.
+The cost was the Windows bind-mount copy — about 0.16 s per file, projected at roughly
+2.5 hours — not the simulation, and the same command finishes in minutes on ext4. Once
+the substitute buys nothing, keeping it would understate the gate it is supposed to
+exercise.
+
+**Cost:** the control exits 1 by design, because a green gate on this mutant would be
+the defect. It was run once for the record rather than added to the jobs that run on
+every pull request, since repeating it measures nothing new and spends a suite build
+plus a 10,000-trace simulation each time.
+
+**Evidence:** 10,000 traces x 8 cycles, seed 20261128, 19/19 laws exercised, 274,236
+comparable law-cycles, mean 0.9107, min 0.1512, exit 1. FIFO-F-06 `tf = 0.1512`
+(384 agreed / 2,156 disagreed / 310 unplanned); FIFO-F-16 `tf = 0.1515`
+(289/1,619/209); the other 17 laws 1.0000. The report records
+`bendeda/oss-cad:2026-11-20` at
+`sha256:b913eeab1feee5edeb74fc88c52d46d49dee2c67a6c2a7dae27c43e4b20b615b`.
+
+---
+
 ## 2026-12-06 - A matrix declares its egress leg, not only the internal network
 
 **Decided:** `egress` is a matrix field, with the runner's default
@@ -39,6 +66,7 @@ run`, which evaluates each law's ground instance on the model side and observes 
 same trace in an assertion-enabled Verilator bench. The reference submission is the
 10,000-trace admission run; `m01_pop_keeps_count` is the negative control. The
 10,000-trace mutant run is recorded as not completed, not as a pass.
+**Superseded 2026-12-06:** the 10,000-trace control now exists; see the entry above.
 
 **Why:** keeping `skip` once the two sides were joined would understate the gate, but
 reporting the mutant at 500 traces without saying so would turn a scaled run into an

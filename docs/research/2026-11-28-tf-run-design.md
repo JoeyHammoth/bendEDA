@@ -271,24 +271,31 @@ the two count laws fail, the rest do not fire on a defect outside their claim.
 Both mutant rows also report unplanned firings (11 and 10). On the mutant that is
 the design diverging from the model upstream of the cycle the plan names, not a
 translation defect; the run reports it and cannot yet tell the two apart from the
-trace alone. The mutant run is 500 traces rather than the 10,000-trace admission
-run, because the definition specifies one engineered mutant and the corpus does not
-ship a trace set per mutant; scaling it is the same command with `--traces 10000`.
+trace alone. The 500-trace run was a cost-driven substitute; the admission-scale
+control is below.
 
-**The 10,000-trace mutant run, attempted (2026-12-06).** The same command with
-`--traces 10000 --batch 250` was started against `m01_pop_keeps_count` and stopped
-before it wrote a report. The measured cost is file I/O, not simulation: ten
-stimulus copies through the Docker Desktop bind mount took 1.58 s (about 0.16 s per
-file), while ten 8-cycle simulator processes took 0.025 s in total. At the observed
-cadence of about 3.5 minutes per 250-trace batch, 10,000 traces would take roughly
-2.5 hours on this Windows host, so the negative control stays at 500 traces above and
-the reference remains the 10,000-trace admission run. The command is unchanged; a
-Linux host with a native filesystem is where to spend the two hours.
+**The 10,000-trace mutant control, measured (2026-12-06).** A first attempt with
+`--traces 10000 --batch 250` on this Windows host was stopped before it wrote a
+report: the cost was file I/O, not simulation, because ten stimulus or result copies
+through the Docker Desktop bind mount took 1.58 s (about 0.16 s per file) while ten
+8-cycle simulator processes took 0.025 s in total. On a native Linux filesystem the
+control finished in minutes with `--batch 512`, and it now reads: 10,000 traces x 8 cycles, seed 20261128, 19/19 laws exercised, 274,236
+comparable law-cycles, mean 0.9107, min 0.1512, exit 1. FIFO-F-06 has 384 agreed and
+2,156 disagreed in 2,540 comparable cycles (`tf = 0.1512`, 310 unplanned);
+FIFO-F-16 has 289 agreed and 1,619 disagreed in 1,908 (`tf = 0.1515`, 209
+unplanned); the other 17 laws are 1.0000 on every comparable cycle. That is the same
+shape as the 500-trace run, at the size the definition specifies: two count laws
+fail, the rest do not fire on a defect outside their claim.
 
-### Completing the 10,000-trace mutant control on Linux
+The run used `bendeda/oss-cad:2026-11-20` at
+`sha256:b913eeab1feee5edeb74fc88c52d46d49dee2c67a6c2a7dae27c43e4b20b615b` (the digest
+recorded in its report). The control is exit 1 by design — a green gate on this mutant
+would be the defect — so it was executed once for the record rather than added to the
+per-pull-request CI jobs.
 
-The control was left at 500 traces for the reason above. To finish it on a Linux host,
-run from a checkout whose workspace lives on that host's native filesystem (not a
+### Reproducing the 10,000-trace mutant control
+
+Run from a checkout whose workspace lives on a native Linux filesystem (not a
 bind-mounted Windows directory, which is where the 0.16 s-per-file cost came from):
 
 ```bash
@@ -304,6 +311,7 @@ python -m bendeda tf run tasks/seq/B1_fifo \
   --out .bend-cache/tf_mutant_10000.json
 ```
 
-Expected: exit 1, with FIFO-F-06 and FIFO-F-16 well below 1.0 and the other 17 laws at
-1.0000. Record the mean, the minimum and the two rows in B1's LA7 row and in this note;
-until that run exists, the mutant control is the 500-trace measurement above.
+The measured result is the control above: exit 1, mean 0.9107, min 0.1512, with
+FIFO-F-06 and FIFO-F-16 below 0.2 and the other 17 laws at 1.0000. A run on a
+bind-mounted Windows workspace reproduces the same verdicts, but the result copy costs
+about 0.16 s per file there, which is why this command belongs on a native filesystem.
