@@ -37,6 +37,31 @@ a pass.
   `python tools/eda_gates.py` directly; it expects `BENDEDA_BUN` and
   `BENDEDA_BEND_CLI` to point at the pinned sources.
 
+## The translation-fidelity controls on demand
+
+`tf-control` is not a pull-request job and is not required: its mutant half exits 1 by
+design, so a required check would block every merge, and a job that inverted the exit
+code would report a pass for a run that never happened. It is `workflow_dispatch`-only
+and measures both halves of B1's LA7 calibration in one job, on one image:
+
+```bash
+gh workflow run tf-control.yml -f traces=10000
+```
+
+The job builds `bendeda/oss-cad:2026-11-20` from the verified 20261120 archive with
+`--network=none` (the same build the `oss-cad-image` job runs), runs the corpus reference
+submission (exit 0 expected) and `m01_pop_keeps_count` (exit 1 required), then hands both
+reports to `tools/compare_tf_controls.py`. That script refuses the pair unless the two
+reports agree on task, traces, seed, cycles and `image_id`, and checks that the defect
+moves only the laws it reaches. It uploads `tf-reference.json`, `tf-mutant.json` and
+`tf-comparison.json` as the `tf-controls` artifact. Budget about fifteen minutes: the
+image build is most of it, and it is not cached between runs.
+
+A `workflow_dispatch` workflow has to exist on the default branch before GitHub will run
+it. Until `tf-control` is merged, the recorded pair is job 47646257359, attached to the
+draft release `evidence/tf-controls-2026-12-06`; it was triggered from a throwaway branch
+carrying a `push` filter, and after the merge the command above runs the same pair.
+
 ## What needs a host
 
 Registration cannot be done from this repository; it needs a machine the owner
