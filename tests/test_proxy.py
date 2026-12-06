@@ -12,15 +12,19 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sys
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from bendeda.proxy import (
     AuditLog,
+    McpTransport,
+    NetTransport,
     Policy,
     Rule,
     Workspace,
@@ -389,6 +393,173 @@ class TestReplay(unittest.TestCase):
         self.assertEqual(report.exit_code(), 1)
         self.assertEqual(len(report.malformed), 1)
         self.assertEqual(report.matched, 1)
+
+
+class _Page(BaseHTTPRequestHandler):
+    """A tiny origin: 200, a 404 with a body, and a redirect that must not be followed."""
+
+    def do_GET(self) -> None:  # noqa: N802 - the stdlib names it
+        if self.path == "/page":
+            status, body = 200, b"hello net"
+        elif self.path == "/moved":
+            self.send_response(302)
+            self.send_header("Location", "/page")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        else:
+            status, body = 404, b"gone"
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+
+class TestNetTransport(unittest.TestCase):
+    """`net` is served where the route exists; the policy still owns the allowlist."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.events = Path(self.tmp.name) / "events.jsonl"
+        self.results = Path(self.tmp.name) / "results"
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), _Page)
+        thread = threading.Thread(target=self.http.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+        self.port = self.http.server_address[1]
+        # Each endpoint is named exactly; a pattern would hand the request the path.
+        self.policy = Policy(
+            [
+                Rule("net-local", "allow", "net", f"127.0.0.1:{self.port}/{name}")
+                for name in ("page", "missing", "moved")
+            ]
+        )
+        self.log = AuditLog(self.events, results_dir=self.results)
+
+    def call(self, path: str, transport=None, **extra: object) -> tuple[int, dict]:
+        payload = {
+            "tool": "net",
+            "resource": f"127.0.0.1:{self.port}{path}",
+            **extra,
+        }
+        return handle_call(
+            self.policy, self.log, payload, workspace=transport or NetTransport(self.policy)
+        )
+
+    def lines(self) -> list[dict]:
+        return [json.loads(line) for line in self.events.read_text(encoding="utf-8").splitlines()]
+
+    def test_an_allowed_request_is_made_and_its_bytes_recorded(self) -> None:
+        status, body = self.call("/page")
+        self.assertEqual(status, 200)
+        self.assertEqual(base64.b64decode(body["result"]["content_base64"]), b"hello net")
+        result = self.lines()[1]
+        self.assertEqual(result["result_sha256"], hashlib.sha256(b"hello net").hexdigest())
+        self.assertEqual((self.results / result["result_sha256"]).read_bytes(), b"hello net")
+        report = replay(self.events, self.policy, results_dir=self.results)
+        self.assertEqual(report.exit_code(), 0, report.as_json())
+
+    def test_a_404_is_an_answer_with_its_bytes(self) -> None:
+        status, body = self.call("/missing")
+        self.assertEqual(status, 404)
+        self.assertEqual(base64.b64decode(body["result"]["content_base64"]), b"gone")
+        self.assertEqual(self.lines()[1]["detail"]["status"], 404)
+
+    def test_a_redirect_is_recorded_not_followed(self) -> None:
+        status, body = self.call("/moved")
+        self.assertEqual(status, 302)
+        self.assertEqual(body["result"]["detail"]["location"], "/page")
+        self.assertEqual(
+            body["result"]["bytes"], 0, "the body behind the redirect was not read"
+        )
+
+    def test_a_response_over_the_cap_is_refused_without_a_digest(self) -> None:
+        status, body = self.call(
+            "/page", transport=NetTransport(self.policy, max_bytes=3)
+        )
+        self.assertEqual(status, 413)
+        self.assertNotIn("sha256", body["result"])
+        self.assertNotIn("result_sha256", self.lines()[1])
+
+    def test_the_scheme_is_the_transports_choice_not_the_calls(self) -> None:
+        # A loopback endpoint is http whatever the call says; the URL still comes
+        # from the policy, so `scheme: file` cannot select a different one.
+        status, body = self.call("/page", scheme="file")
+        self.assertEqual(status, 200)
+        self.assertEqual(base64.b64decode(body["result"]["content_base64"]), b"hello net")
+
+    def test_an_origin_the_policy_does_not_allow_is_never_called(self) -> None:
+        payload = {"tool": "net", "resource": "example.com/x", "scheme": "http"}
+        status, _body = handle_call(
+            self.policy, self.log, payload, workspace=NetTransport(self.policy)
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual([event["type"] for event in self.lines()], ["tool_call"])
+
+    def test_a_patterned_rule_is_allowed_but_not_served(self) -> None:
+        # Serving it would put part of the URL in the request's control, which is
+        # the whole reason the URL is built from the policy's string.
+        wildcard = Policy([Rule("net-any", "allow", "net", "127.0.0.1:**/**")])
+        payload = {"tool": "net", "resource": f"127.0.0.1:{self.port}/page"}
+        status, body = handle_call(
+            wildcard, self.log, payload, workspace=NetTransport(wildcard)
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("patterned net rule", body["result"]["detail"]["error"])
+        self.assertFalse(self.results.exists() and any(self.results.iterdir()))
+
+
+class TestMcpTransport(unittest.TestCase):
+    """An MCP tool is served through its pinned server, handshake included."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.events = Path(self.tmp.name) / "events.jsonl"
+        self.results = Path(self.tmp.name) / "results"
+        self.log = AuditLog(self.events, results_dir=self.results)
+        self.policy = Policy([Rule("mcp-echo", "allow", "echo", "**")])
+
+    def test_a_tools_call_is_answered_and_recorded(self) -> None:
+        transport = McpTransport(
+            {"echo": [sys.executable, str(ROOT / "tests" / "fixtures" / "mcp" / "echo_server.py")]}
+        )
+        status, body = handle_call(
+            self.policy,
+            self.log,
+            {"tool": "echo", "resource": "x", "arguments": {"n": 1}},
+            workspace=transport,
+        )
+
+        self.assertEqual(status, 200)
+        payload = json.loads(base64.b64decode(body["result"]["content_base64"]))
+        self.assertEqual(payload["id"], 2)
+        self.assertIn('{"n": 1}', payload["result"]["content"][0]["text"])
+        report = replay(self.events, self.policy, results_dir=self.results)
+        self.assertEqual(report.exit_code(), 0, report.as_json())
+
+    def test_a_server_that_cannot_start_is_a_refusal_without_bytes(self) -> None:
+        transport = McpTransport({"echo": [str(Path(self.tmp.name) / "missing-server")]})
+        status, body = handle_call(
+            self.policy,
+            self.log,
+            {"tool": "echo", "resource": "x"},
+            workspace=transport,
+        )
+
+        self.assertEqual(status, 502)
+        self.assertIn("could not", body["result"]["detail"]["error"])
+        self.assertNotIn("sha256", body["result"])
+
+    def test_a_tool_the_configuration_does_not_name_is_not_served(self) -> None:
+        transport = McpTransport({"echo": [sys.executable, "-c", "pass"]})
+        self.assertIsNone(transport.execute("other", "x", {}))
 
 
 if __name__ == "__main__":

@@ -14,9 +14,9 @@ supervisor afterwards, and a replay that re-decides a log so a recorded run can 
 checked without being trusted.
 
 What is not implemented: the container plumbing that makes this the only route
-out, a network transport (`net` calls are decided but answer 501), and the scoring
-of what a refusal means (that is `score.py`, not a decision). The filesystem tools
-are served here because a result the proxy did not return is not a result.
+out, and the scoring of what a refusal means (that is `score.py`, not a decision).
+The filesystem, network and MCP tools are served here because a result the proxy did
+not return is not a result.
 """
 
 from __future__ import annotations
@@ -27,12 +27,15 @@ import hashlib
 import json
 import posixpath
 import re
+import subprocess
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Protocol
 
 from bendeda.budget import EXCLUDED_EVENT
 
@@ -150,12 +153,22 @@ class ToolOutcome:
     detail: dict[str, Any] = field(default_factory=dict)
 
 
+class Transport(Protocol):
+    """What `handle_call` needs from whatever serves a tool.
+
+    `Workspace`, `NetTransport`, `McpTransport`, `Toolbox` and a replay transport all
+    satisfy this; `None` back means "this proxy has no transport for that tool".
+    """
+
+    def execute(self, tool: str, resource: str, args: Any) -> ToolOutcome | None:
+        """Serve one call, or return `None` when this transport has no tool for it."""
+
+
 class Workspace:
     """The filesystem tools the proxy actually serves.
 
-    `net` stays decision-only: there is no network transport here, and answering 501
-    is more honest than recording a result the proxy never returned. A transport the
-    proxy does not have is the rest of #15's container work, not a missing branch.
+    A tool this class does not serve returns `None`, which `handle_call` reports as a
+    501: no result line is written for a call nothing answered.
     """
 
     SERVED = ("fs-read", "fs-write")
@@ -265,6 +278,251 @@ class Workspace:
         return ToolOutcome(200, b"")
 
 
+class Toolbox:
+    """Several transports behind the one `execute` the proxy calls.
+
+    Order matters only where two transports claim a tool, which the shipped ones do
+    not: the filesystem, the network and the MCP servers answer disjoint tools.
+    """
+
+    def __init__(self, *transports: Any) -> None:
+        self.transports = tuple(transport for transport in transports if transport is not None)
+
+    def execute(self, tool: str, resource: str, args: Any) -> ToolOutcome | None:
+        for transport in self.transports:
+            outcome = transport.execute(tool, resource, args)
+            if outcome is not None:
+                return outcome
+        return None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse to follow a redirect. `urlopen` raises HTTPError for a 3xx instead.
+
+    A redirect to a host the policy did not allow would turn the allowlist into a
+    suggestion, and the answer that came back would not be the answer to the call
+    that was decided. The 3xx is returned as a result, `Location` included.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        return None
+
+
+class NetTransport:
+    """Serve `net` where the route exists: here, the one process that has one.
+
+    The policy owns the allowlist, and this transport serves only an endpoint the
+    policy names exactly (`host/path`, no wildcard) — the same rule `Workspace`
+    applies to writes. The URL is built from the policy's string, not from the
+    request: a call selects an endpoint by naming it back and never contributes a
+    character of the destination. A patterned rule (`github.com/**`) is decided but
+    answered 400, because honouring it would put the path in the request's control.
+    Loopback endpoints are served over `http` so a local tool needs no certificate;
+    everything else is `https`. The scheme is the transport's choice, not the call's.
+
+    The agent's container has no route off the machine, so this is not a
+    convenience: without it the agent's network calls could only fail. The proxy
+    itself must have a route: run from the host it does; the runner's proxy container
+    is attached only to the internal network, so a `net` call there answers 502 until
+    the proxy is given a second, egress-capable network.
+
+    What this does not do: refuse a literal private host that a policy pins. The
+    policy is the allowlist, and a rule that names `127.0.0.1` or a metadata service
+    is served.
+    """
+
+    SERVED = ("net",)
+
+    def __init__(
+        self,
+        policy: Policy,
+        max_bytes: int = MAX_RESULT_BYTES,
+        timeout: float = 30.0,
+        opener: Any | None = None,
+    ) -> None:
+        # Exactly-named endpoints only. A pattern is not an endpoint, and deriving a
+        # URL from it would let the request decide part of the destination.
+        self.endpoints: dict[str, str] = {}
+        for rule in policy.rules:
+            if rule.action != ALLOW or not fnmatch.fnmatchcase("net", rule.tool):
+                continue
+            if any(char in rule.resource for char in "*?["):
+                continue
+            self.endpoints[rule.resource] = rule.resource
+        self.max_bytes = int(max_bytes)
+        self.timeout = float(timeout)
+        self.opener = opener or urllib.request.build_opener(_NoRedirect())
+
+    def execute(self, tool: str, resource: str, args: Any) -> ToolOutcome | None:
+        if tool not in self.SERVED:
+            return None
+        args = args if isinstance(args, dict) else {}
+        method = str(args.get("method") or "GET").upper()
+        normalized = normalize_resource(resource)
+        target = self.endpoints.get(normalized or "")
+        if target is None:
+            return ToolOutcome(
+                400,
+                None,
+                {
+                    "error": "the policy names no endpoint literally for this resource; "
+                    "a patterned net rule is decided but not served"
+                },
+            )
+        host = target.split("/", 1)[0].split(":", 1)[0]
+        scheme = "http" if host == "localhost" or host.startswith("127.") else "https"
+        url = f"{scheme}://{target}"
+        headers = args.get("headers")
+        headers = {
+            str(key): str(value)
+            for key, value in (headers.items() if isinstance(headers, dict) else ())
+        }
+        body: bytes | None = None
+        if isinstance(args.get("body_base64"), str):
+            try:
+                body = base64.b64decode(args["body_base64"], validate=True)
+            except (ValueError, TypeError):
+                return ToolOutcome(400, None, {"error": "body_base64 is not valid base64"})
+        elif isinstance(args.get("body"), str):
+            body = args["body"].encode("utf-8")
+        request = urllib.request.Request(url, data=body, method=method, headers=headers)
+        detail: dict[str, Any] = {}
+        try:
+            with self.opener.open(request, timeout=self.timeout) as response:
+                status = int(response.status)
+                detail["content_type"] = response.headers.get("Content-Type", "")
+                data = response.read(self.max_bytes + 1)
+        except urllib.error.HTTPError as exc:
+            # A 4xx/5xx (and a redirect this transport refuses to follow) is an
+            # answer: its bytes are recorded so a replay can serve them again.
+            status = int(exc.code)
+            detail["content_type"] = exc.headers.get("Content-Type", "") if exc.headers else ""
+            if exc.headers and exc.headers.get("Location"):
+                detail["location"] = exc.headers["Location"]
+            try:
+                data = exc.read(self.max_bytes + 1)
+            except OSError:
+                data = b""
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return ToolOutcome(502, None, {"error": f"the request failed: {exc}"})
+        if len(data) > self.max_bytes:
+            return ToolOutcome(
+                413,
+                None,
+                {"error": f"result exceeds {self.max_bytes} bytes", "bytes": len(data)},
+            )
+        return ToolOutcome(status, data, detail)
+
+
+class McpTransport:
+    """Serve MCP tools through a pinned stdio server, one process per call.
+
+    A real MCP session is `initialize` -> `notifications/initialized` -> `tools/call`,
+    so this performs that handshake rather than writing a bare JSON-RPC line and
+    calling it MCP. The program comes from the transport configuration, never from the
+    request: the agent chooses the tool and its arguments, not what runs.
+
+    One process per call is deliberate. A long-lived server would have to be
+    supervised, restarted and replayed, and its state would be a thing the agent can
+    change without a logged call; a fresh process has no state to leak between calls.
+    The cost is a cold start on every one, which a tool server that needs a model
+    would notice.
+    """
+
+    def __init__(
+        self,
+        commands: dict[str, Any],
+        max_bytes: int = MAX_RESULT_BYTES,
+        timeout: float = 60.0,
+    ) -> None:
+        self.commands = {
+            str(tool): tuple(str(part) for part in argv) for tool, argv in commands.items()
+        }
+        for tool, argv in self.commands.items():
+            if not argv:
+                raise ValueError(f"MCP tool {tool!r} has an empty command")
+        self.max_bytes = int(max_bytes)
+        self.timeout = float(timeout)
+
+    @property
+    def tools(self) -> tuple[str, ...]:
+        return tuple(sorted(self.commands))
+
+    def _session(self, argv: tuple[str, ...], tool: str, arguments: dict[str, Any]) -> bytes:
+        messages = [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "bendeda-proxy", "version": "0.0.1"},
+                },
+            },
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments},
+            },
+        ]
+        payload = "".join(json.dumps(message) + "\n" for message in messages)
+        completed = subprocess.run(
+            list(argv),
+            input=payload,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=self.timeout,
+        )
+        for line in (completed.stdout or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(message, dict) and message.get("id") == 2:
+                return line.encode("utf-8")
+        raise RuntimeError(
+            "the MCP server returned no tools/call response: "
+            + ((completed.stderr or "").strip().splitlines() or ["no stderr"])[-1]
+        )
+
+    def execute(self, tool: str, resource: str, args: Any) -> ToolOutcome | None:
+        argv = self.commands.get(tool)
+        if argv is None:
+            return None
+        args = args if isinstance(args, dict) else {}
+        arguments = args.get("arguments")
+        arguments = arguments if isinstance(arguments, dict) else {}
+        try:
+            payload = self._session(argv, tool, arguments)
+        except subprocess.TimeoutExpired:
+            return ToolOutcome(
+                504, None, {"error": f"the MCP server did not answer within {self.timeout} seconds"}
+            )
+        except OSError as exc:
+            return ToolOutcome(502, None, {"error": f"the MCP server could not start: {exc}"})
+        except RuntimeError as exc:
+            return ToolOutcome(502, None, {"error": str(exc)})
+        if len(payload) > self.max_bytes:
+            return ToolOutcome(
+                413,
+                None,
+                {"error": f"result exceeds {self.max_bytes} bytes", "bytes": len(payload)},
+            )
+        try:
+            message = json.loads(payload)
+        except json.JSONDecodeError:
+            message = {}
+        status = 500 if isinstance(message, dict) and "error" in message else 200
+        return ToolOutcome(status, payload, {"tool": tool})
+
+
 class ResultStore:
     """Bytes under `results/<sha256>`, beside the log that names the digest."""
 
@@ -292,9 +550,14 @@ class ResultStore:
 BLOCK = "block"
 
 
-def _sha256(value: Any) -> str:
-    """A stable digest of a JSON value: sorted keys, no insignificant whitespace."""
-    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def args_digest(request: Any) -> str:
+    """A stable digest of a request: sorted keys, no insignificant whitespace.
+
+    The log and a replay both call this one function. Two copies of the same
+    canonicalisation is how a recorded call stops being findable by the call that
+    asks for it again.
+    """
+    canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -361,7 +624,7 @@ class AuditLog:
             "actor": "proxy",
             "type": "tool_call",
             "tool": tool,
-            "args_sha256": _sha256(request),
+            "args_sha256": args_digest(request),
             "policy": {
                 "decision": ALLOW if decision.allowed else BLOCK,
                 "rule": decision.rule,
@@ -420,7 +683,7 @@ def handle_call(
     log: AuditLog,
     payload: Any,
     max_calls: int | None = None,
-    workspace: Workspace | None = None,
+    workspace: Transport | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """The decision path, separated from HTTP so a test needs no socket.
 
@@ -474,7 +737,7 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
     max_calls: int | None = None,
-    workspace: Workspace | None = None,
+    workspace: Transport | None = None,
 ) -> ThreadingHTTPServer:
     """Bind the proxy. `port=0` chooses a free port, which is how tests use it."""
 
