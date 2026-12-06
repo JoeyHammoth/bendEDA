@@ -115,6 +115,14 @@ class Report:
     rows: list[Row] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     environment: dict[str, str] = field(default_factory=dict)
+    #: The judges the rows were computed from, in the same order. Step 4 needs
+    #: each law's plan and generated function to join the two sides; they are not
+    #: part of the JSON report, which is a report about rows, not a code dump.
+    judges: list[Judge] = field(default_factory=list)
+    #: One entry per trace, each a list of per-cycle records from the driver
+    #: (pre-state, operation and verdicts). Populated only when a caller asks,
+    #: because joining needs the cycles and a report read by a person does not.
+    records: list[list[dict[str, Any]]] = field(default_factory=list)
 
     def exit_code(self) -> int:
         """0 every law was exercised and agreed, 1 a finding, 3 nothing measured."""
@@ -369,16 +377,28 @@ def render_judge_module(model_text: str, judges: Sequence[Judge], ctor: str, fie
 def make_traces(count: int, cycles: int, seed: int) -> list[dict[str, Any]]:
     """Deterministic random stimulus: a seeded op stream per trace.
 
-    Shared by both sides of TF later, so it is generated here and recorded in the
+    Shared by both sides of TF, so it is generated here and recorded in the
     report: a disagreement that cannot be replayed is not evidence.
+
+    `Reset` is part of the alphabet because FIFO-F-11 is about what a reset
+    leaves behind, and a stimulus without one would leave that row unexercised
+    forever. It is weighted low: resets empty the queue, and a stream that resets
+    often would stop reaching `Full`, which is where the ordering laws live.
     """
     rng = random.Random(seed)
-    choices = (("Push", True), ("Pop", False), ("PushPop", True), ("Idle", False))
+    choices = (
+        ("Push", True),
+        ("Pop", False),
+        ("PushPop", True),
+        ("Idle", False),
+        ("Reset", False),
+    )
+    weights = (4, 4, 3, 3, 1)
     traces: list[dict[str, Any]] = []
     for _ in range(count):
         ops = []
         for _ in range(cycles):
-            op, has_din = rng.choice(choices)
+            op, has_din = rng.choices(choices, weights=weights, k=1)[0]
             ops.append({"op": op, "din": rng.randrange(1 << 32) if has_din else None})
         traces.append({"ops": ops})
     return traces
@@ -391,6 +411,13 @@ def _gated(judge: Judge, cycle: Mapping[str, Any]) -> str | None:
         actual = LEVEL_BY_COUNT.get(cycle.get("count"))
         if actual != level:
             return f"level {actual} is not {level}"
+    # The plan's operation vocabulary gates every law, including one whose claim
+    # calls a model function rather than `step`: FIFO-F-11 is about the state
+    # `reset` leaves, and its claim names no operation to read from. Without this
+    # the law would be "exercised" on cycles it says nothing about.
+    planned = judge.plan.get("ops") or ()
+    if planned and cycle.get("op") not in planned:
+        return f"the cycle's operation is {cycle.get('op')}, not one of {list(planned)}"
     if judge.op is not None and cycle.get("op") != judge.op:
         return f"the cycle's operation is {cycle.get('op')}, not {judge.op}"
     distinct = judge.plan.get("distinct") or ()
@@ -471,6 +498,7 @@ def evaluate(
     node: str | None = None,
     workdir: Path | None = None,
     timeout: int = 600,
+    include_cycles: bool = False,
 ) -> Report:
     """Evaluate every translated law on random traces of the reference model."""
     root = Path(task)
@@ -485,6 +513,7 @@ def evaluate(
     report.task = manifest.task
 
     judges, problems = build_judges(model_text, manifest, laws)
+    report.judges = judges
     report.problems.extend(problems)
     state_type, ctor, fields = None, None, None
     if judges:
@@ -541,6 +570,8 @@ def evaluate(
             report.rows = [Row(judge.id, judge.sva) for judge in judges]
             return report
         report.rows = _aggregate(judges, payload.get("traces") or [])
+        if include_cycles:
+            report.records = payload.get("traces") or []
         report.environment["runtime"] = str(payload.get("runtime", ""))
         if len(payload.get("traces") or []) != traces:
             report.problems.append(

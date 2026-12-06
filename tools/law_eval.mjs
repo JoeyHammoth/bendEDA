@@ -67,7 +67,7 @@ try {
 // object on others (2.0.40 does the latter). Same boundary as model_vectors.mjs.
 const mod = ns && ns.default && typeof ns.default === "object" ? { ...ns.default } : ns;
 
-const required = ["empty_fifo", "step", "count", "tf_head", "tf_second", ...judges.map((j) => j.fn)];
+const required = ["empty_fifo", "reset", "step", "count", "tf_head", "tf_second", ...judges.map((j) => j.fn)];
 const missing = required.filter((name) => typeof mod[name] !== "function");
 if (missing.length) {
   console.error(`law_eval: missing entry point(s) ${missing.join(", ")}`);
@@ -108,9 +108,17 @@ for (const trace of plan.traces ?? []) {
         verdicts[judge.fn] = { error: error.message };
       }
     }
-    const op = { $: spec.op };
-    if (din !== null) op.din = din;
-    state = call("step", [pre, op]);
+    // `Reset` is a model function, not an `Op` constructor: dispatching it through
+    // `step` would ask the model to match an operation it never declares. The
+    // state after it is `empty_fifo`, which is what the RTL's synchronous reset
+    // leaves too, so both sides then continue from the same abstraction.
+    if (spec.op === "Reset") {
+      state = call("reset", [pre]);
+    } else {
+      const op = { $: spec.op };
+      if (din !== null) op.din = din;
+      state = call("step", [pre, op]);
+    }
     cycles.push({
       cycle: index,
       op: spec.op,

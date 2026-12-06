@@ -102,6 +102,23 @@ class TestBenchSource(unittest.TestCase):
         self.assertIn("din = row[2 +: 32];", bench)
         self.assertIn("dut (", bench)
 
+    def test_a_driven_reset_is_one_extra_stimulus_bit(self) -> None:
+        spec = {
+            "top": "b1_fifo",
+            "clock": {"port": "clk", "period_ns": 10},
+            "reset": {"port": "rst_n", "active_high": False, "cycles": 1},
+            "inputs": [
+                {"port": "push", "width": 1, "stimulus": "plan", "key": "push"},
+                {"port": "din", "width": 32, "stimulus": "plan", "key": "din"},
+            ],
+            "outputs": [{"port": "dout", "width": 32}],
+        }
+        bench = tf_rtl.render_bench(spec, traces=1, cycles=2, drive_reset=True)
+        self.assertIn("rst_n = row[33] ? 1'b0 : 1'b1;", bench)
+        self.assertIn("reg rst_n = 1'b0;", bench)
+        # The initial hold stays; it is not the only reset the trace can have.
+        self.assertIn("repeat (2) @(posedge clk);", bench)
+
     def test_a_ragged_trace_is_refused(self) -> None:
         spec = {
             "top": "b1_fifo",

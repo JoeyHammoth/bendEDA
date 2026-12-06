@@ -29,7 +29,7 @@ laws:
       template: invariant_v1
       fidelity_plan:
         level: any
-        ops: [Push, Pop, PushPop, Idle]
+        ops: [Push, Pop, PushPop, Idle, Reset]
         observe: [count]
         window: 1
     reference_proof: {file: PROOF_ref.bend, lines: 8, effort_minutes: 5}
@@ -44,7 +44,7 @@ laws:
       template: invariant_v1
       fidelity_plan:
         level: any
-        ops: [Push, Pop, PushPop, Idle]
+        ops: [Push, Pop, PushPop, Idle, Reset]
         observe: [full, count]
         window: 1
     reference_proof: {file: PROOF_ref.bend, lines: 8, effort_minutes: 5}
@@ -59,7 +59,7 @@ laws:
       template: invariant_v1
       fidelity_plan:
         level: any
-        ops: [Push, Pop, PushPop, Idle]
+        ops: [Push, Pop, PushPop, Idle, Reset]
         observe: [empty, count]
         window: 1
     reference_proof: {file: PROOF_ref.bend, lines: 8, effort_minutes: 5}

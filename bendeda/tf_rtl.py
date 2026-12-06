@@ -181,7 +181,7 @@ def _asserted(reset: Mapping[str, Any]) -> str:
 
 
 def render_bench(
-    spec, *, traces: int, cycles: int, reset_cycles: int = 2
+    spec, *, traces: int, cycles: int, reset_cycles: int = 2, drive_reset: bool = False
 ) -> str:
     """The SystemVerilog bench: one binary, one trace per process.
 
@@ -189,6 +189,12 @@ def render_bench(
     the compile is shared by every trace. `cycle.txt` records the cycle the
     simulation reached, because a failing assertion stops the process and the
     ordering of the simulator's own streams is not something to depend on.
+
+    `drive_reset` appends one bit per stimulus word and drives the reset port from
+    it. Without it the bench asserts reset once before the first operation and
+    never again, which cannot exercise the law about what a reset leaves behind
+    (`p_reset_empty`); the initial hold stays either way, because the abstraction
+    map assumes reset has been asserted before the first operation.
     """
     spec = validate_spec(spec)
     clock = spec["clock"]
@@ -214,6 +220,9 @@ def render_bench(
     for item in outputs:
         lines.append(_declaration(item, "wire"))
     lines.append("")
+
+    if drive_reset and not reset:
+        raise ValueError("drive_reset needs a reset port in the spec; there is none")
 
     connections = [f"    .{clock_port}({clock_port})"]
     if reset:
@@ -247,6 +256,9 @@ def render_bench(
         "    base = trace * cycles_arg;",
     ]
     if reset:
+        # A driven reset is set from each stimulus word in the loop below, but the
+        # initial hold stays: the abstraction map assumes reset precedes the first
+        # operation, and without it the design powers up in an unknown state.
         lines += [
             f"    repeat ({reset_cycles}) @(posedge {clock_port});",
             f"    #1 {reset['port']} = {_deasserted(reset)};",
@@ -259,6 +271,10 @@ def render_bench(
     for item in inputs:
         lines.append(f"      {item['port']} = row[{offset} +: {item['width']}];")
         offset += item["width"]
+    if reset and drive_reset:
+        lines.append(
+            f"      {reset['port']} = row[{offset}] ? {_asserted(reset)} : {_deasserted(reset)};"
+        )
     lines += [
         '      $fdisplay(fd, "%0d", i);',
         "      $fflush(fd);",
@@ -297,12 +313,18 @@ def _cycles_of(spec: Mapping[str, Any], trace: Mapping[str, Sequence[int]]) -> i
     return cycles
 
 
-def _words(spec: Mapping[str, Any], trace: Mapping[str, Sequence[int]], cycles: int) -> list[int]:
+def _words(
+    spec: Mapping[str, Any],
+    trace: Mapping[str, Sequence[int]],
+    cycles: int,
+    reset_values: Sequence[int] | None = None,
+) -> list[int]:
     """Pack one stimulus word per cycle, in manifest order, least-significant first.
 
     Deliberately the same packing as `conformance.vector_path.build_stimulus`: the
     trace gate and this bench must drive the same design with the same bits, or a
-    disagreement could be a harness difference.
+    disagreement could be a harness difference. A driven reset is one extra bit
+    after the declared inputs, so the port packing does not move when it is added.
     """
     words: list[int] = []
     for index in range(cycles):
@@ -315,6 +337,8 @@ def _words(spec: Mapping[str, Any], trace: Mapping[str, Sequence[int]], cycles: 
                 value = trace[item["key"]][index]
             word |= (int(value) & ((1 << item["width"]) - 1)) << offset
             offset += item["width"]
+        if reset_values is not None:
+            word |= (1 if reset_values[index] else 0) << offset
         words.append(word)
     return words
 
@@ -375,6 +399,7 @@ def run_assertions(
     spec,
     traces: Sequence[Mapping[str, Sequence[int]]],
     *,
+    resets: Sequence[Sequence[int]] | None = None,
     image: str = DEFAULT_IMAGE,
     docker: str = "docker",
     reset_cycles: int = 2,
@@ -385,7 +410,8 @@ def run_assertions(
 
     `traces` are per-input sequences (`{"push": [...], "pop": [...], "din": [...]}`),
     the same shape a `plan.json` calls `stimulus`. Every trace must be the same
-    length; a ragged stimulus is refused rather than truncated.
+    length; a ragged stimulus is refused rather than truncated. `resets`, when
+    given, is one 0/1 sequence per trace: 1 asserts the reset port for that cycle.
     """
     spec = validate_spec(spec)
     if not traces:
@@ -394,6 +420,16 @@ def run_assertions(
     for index, trace in enumerate(traces[1:], start=1):
         if _cycles_of(spec, trace) != cycles:
             raise ValueError(f"trace {index} has a different length from trace 0")
+    if resets is not None:
+        if not spec.get("reset"):
+            raise ValueError("resets were given, but the spec declares no reset port")
+        if len(resets) != len(traces):
+            raise ValueError(f"{len(resets)} reset sequences for {len(traces)} traces")
+        for index, values in enumerate(resets):
+            if len(values) != cycles:
+                raise ValueError(
+                    f"trace {index}'s reset sequence has {len(values)} values for {cycles} cycles"
+                )
 
     declared = declared_assertions(Path(props).read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="bendeda-tf-rtl-") as raw:
@@ -401,11 +437,23 @@ def run_assertions(
         shutil.copyfile(dut, work / "dut.sv")
         shutil.copyfile(props, work / "props_locked.sv")
         (work / "tb_assert.sv").write_text(
-            render_bench(spec, traces=len(traces), cycles=cycles, reset_cycles=reset_cycles),
+            render_bench(
+                spec,
+                traces=len(traces),
+                cycles=cycles,
+                reset_cycles=reset_cycles,
+                drive_reset=resets is not None,
+            ),
             encoding="utf-8",
             newline="\n",
         )
-        words = [word for trace in traces for word in _words(spec, trace, cycles)]
+        words = [
+            word
+            for index, trace in enumerate(traces)
+            for word in _words(
+                spec, trace, cycles, resets[index] if resets is not None else None
+            )
+        ]
         (work / "stim.hex").write_text(
             "\n".join(f"{word:x}" for word in words) + "\n", encoding="utf-8", newline="\n"
         )
