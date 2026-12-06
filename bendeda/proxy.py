@@ -20,10 +20,12 @@ out, and the scoring of what a refusal means (that is `score.py`, not a decision
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import posixpath
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable
@@ -131,12 +133,37 @@ class Policy:
         return Decision(self.default, "default", f"no rule matched {tool}:{target}")
 
 
-class AuditLog:
-    """Append-only JSONL. One line per decision, whether or not it was allowed."""
+#: The schema's word for a refusal. `deny` is the policy's vocabulary; the event
+#: log has one spelling of "the call did not happen", so replay does not have to
+#: know which writer produced a line.
+BLOCK = "block"
 
-    def __init__(self, path: str | Path) -> None:
+
+def _sha256(value: Any) -> str:
+    """A stable digest of a JSON value: sorted keys, no insignificant whitespace."""
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class AuditLog:
+    """Append-only JSONL in the shape `bendeda/schemas/event.schema.json` describes.
+
+    One line per decision, whether or not it was allowed. The schema and the writer
+    have to be the same format: a log that does not validate against the schema it
+    ships with is a promise, not a record, and replay would be reading a different
+    file from the one the schema documents.
+    """
+
+    def __init__(self, path: str | Path, run_id: str = "unassigned") -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not run_id:
+            raise ValueError("run_id must be a non-empty string; the event schema requires it")
+        self.run_id = str(run_id)
         self._seq = 0
         self._calls = 0
 
@@ -149,12 +176,35 @@ class AuditLog:
         """
         return self._calls
 
-    def record(self, tool: str, resource: str, decision: Decision) -> dict[str, Any]:
+    def record(
+        self,
+        tool: str,
+        resource: str,
+        decision: Decision,
+        args: Any | None = None,
+    ) -> dict[str, Any]:
         self._seq += 1
         if tool != EXCLUDED_EVENT:
             self._calls += 1
-        event: dict[str, Any] = {"seq": self._seq, "tool": tool, "resource": resource}
-        event.update(decision.as_json())
+        request = args if args is not None else {"tool": tool, "resource": resource}
+        event: dict[str, Any] = {
+            "t": _timestamp(),
+            "run_id": self.run_id,
+            "seq": self._seq,
+            "actor": "proxy",
+            "type": "tool_call",
+            "tool": tool,
+            "args_sha256": _sha256(request),
+            "policy": {
+                "decision": ALLOW if decision.allowed else BLOCK,
+                "rule": decision.rule,
+                "reason": decision.reason,
+            },
+            # The schema's top level is closed, and `resource` is what replay
+            # re-decides, so it lives in the free-form detail object beside the
+            # boolean a person reads more easily than `block`.
+            "detail": {"resource": resource, "allowed": decision.allowed},
+        }
         with self.path.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(event, sort_keys=True) + "\n")
         return event
@@ -180,10 +230,10 @@ def handle_call(
         return 400, {"error": "tool and resource are required strings"}
     if max_calls is not None and log.calls() >= max_calls:
         decision = Decision(DENY, "budget", f"budget exhausted after {max_calls} call(s)")
-        event = log.record(tool, resource, decision)
+        event = log.record(tool, resource, decision, args=payload)
         return 429, {"decision": decision.as_json(), "event": event}
     decision = policy.decide(tool, resource)
-    event = log.record(tool, resource, decision)
+    event = log.record(tool, resource, decision, args=payload)
     return (200 if decision.allowed else 403), {"decision": decision.as_json(), "event": event}
 
 

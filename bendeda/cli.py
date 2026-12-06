@@ -269,7 +269,7 @@ def cmd_proxy_serve(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as exc:
         print(f"bendeda proxy serve: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    log = AuditLog(args.events)
+    log = AuditLog(args.events, run_id=args.run_id)
     server = serve(policy, log, host=args.host, port=args.port, max_calls=args.max_calls)
     host, port = server.server_address[:2]
     print(
@@ -835,6 +835,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = proxy_sub.add_parser("serve", help="answer allow/deny for tool calls, and log them")
     sp.add_argument("--policy", required=True, help="policy JSON (deny by default)")
     sp.add_argument("--events", required=True, help="append-only JSONL audit log")
+    sp.add_argument("--run-id", default="unassigned",
+                    help="the run this log belongs to (required by the event schema)")
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--port", type=int, default=8765)
     sp.add_argument("--max-calls", type=int, default=None,
