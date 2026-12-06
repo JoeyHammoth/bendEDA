@@ -228,8 +228,10 @@ class TestEndToEnd(unittest.TestCase):
             B1,
             dut=CORPUS / "dut.sv",
             spec=load_spec(CORPUS / "dut.json"),
-            traces=6,
+            traces=7,
             cycles=6,
+            # 3 + 3 + 1 covers both the batched loop and the single-trace tail.
+            batch_size=3,
             build_timeout=900,
             run_timeout=300,
         )

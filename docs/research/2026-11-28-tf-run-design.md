@@ -245,8 +245,17 @@ is 0.898 and it exits 1; the reference exits 0 on every law it exercises. FIFO-F
 `unplanned` firing in that run is the mutant's state, not the reference's, having
 diverged before the cycle the plan names.
 
-Two limits remain. The command defaults to 200 traces because each trace is its own
-simulator process; the 10,000-trace admission run needs a batch transport that does
-not exist yet, and the report carries the count it actually used. And only random
-traces are run: the definition also includes mutated-model traces, and the compiled
-mutant does not exist yet.
+The command now performs the 10,000-trace admission run by default. A batch is one
+container per `--batch` traces (default 512), and every trace inside it is still its
+own simulator process, so a failed assertion stops only its trace and the cycle is
+attributed as before. Two costs made the earlier 200-trace default: container starts,
+and every process reading the whole run's stimulus through a bind mount. A batch
+copies the built binary inside the container, gives each trace its own eight-word
+stimulus file, and copies the results back once, which takes a simulation from about
+0.45 s to about 0.01 s.
+
+Measured on the reference: 10,000 traces x 8 cycles, seed 20261128, all 19 laws
+exercised, 343,068 comparable law-cycles, no disagreement and no unplanned firing;
+mean 1.0000, min 1.0000, exit 0. One limit remains: only random traces are run, and
+the definition also includes mutated-model traces, for which the compiled mutant does
+not exist yet.

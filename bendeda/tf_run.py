@@ -298,7 +298,7 @@ def run(
     *,
     dut: str | Path,
     spec: str | Path | Mapping[str, Any],
-    traces: int = 200,
+    traces: int = 10000,
     cycles: int = 8,
     seed: int = 20261128,
     image: str = DEFAULT_IMAGE,
@@ -306,13 +306,15 @@ def run(
     reset_cycles: int = 2,
     build_timeout: int = 900,
     run_timeout: int = 300,
+    batch_size: int = 512,
 ) -> JoinReport:
     """Evaluate the model, simulate the same traces, and join the verdicts.
 
-    `traces` defaults to a development sample, not the 10,000 the admission rule
-    asks for: each trace is its own simulator process, and a full run needs a
-    batch transport that does not exist yet. The report carries the count it
-    actually used, so a small run cannot be read as an admission run.
+    `traces` defaults to the 10,000 the admission rule asks for. The batch
+    transport starts one container per `batch_size` traces while each trace keeps
+    its own simulator process, so a full run is a few container starts rather than
+    10,000. The report carries the count it actually used, so a smaller run cannot
+    be read as an admission run.
     """
     root = Path(task)
     model = model_side.evaluate(
@@ -351,6 +353,7 @@ def run(
         reset_cycles=reset_cycles,
         build_timeout=build_timeout,
         run_timeout=run_timeout,
+        batch_size=batch_size,
     )
     report = join(model, bench)
     try:
