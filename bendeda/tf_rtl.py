@@ -384,6 +384,34 @@ def _tail(text: str, limit: int = 800) -> str:
     return " | ".join(lines[-3:])[:limit] if lines else "(no output)"
 
 
+def _trace_script(cycles: int, indices: Sequence[int]) -> str:
+    """A shell loop: one simulator process per trace, inside one container run.
+
+    A process per trace is what keeps each trace's first failure its own; the
+    batching is only about container starts. Each trace gets its own tiny
+    stimulus file (`stim.<n>.hex` copied to `stim.hex`) because every process
+    otherwise reads the whole run's stimulus, which is the dominant cost through a
+    bind mount. The directory is copied inside the container for the same reason,
+    and the results are copied back once at the end.
+
+    `cycle.txt` is copied per trace because the bench truncates it, and the exit
+    status is written beside it so a failure without an assertion is still
+    distinguishable from a clean run.
+    """
+    lines = [
+        "set +e",
+        "rm -rf /tmp/tfrun && mkdir -p /tmp/tfrun && cd /tmp/tfrun",
+        "cp -a /work/obj_dir /work/*.sv .",
+    ]
+    for index in indices:
+        lines.append(f"cp /work/stim.{index}.hex stim.hex")
+        lines.append(f"./obj_dir/V{TOP} +trace=0 +cycles={cycles} > trace.{index}.out 2>&1")
+        lines.append(f"echo $? > trace.{index}.rc")
+        lines.append(f"cp cycle.txt cycle.{index}.txt 2>/dev/null")
+    lines.append("cp trace.*.out trace.*.rc cycle.*.txt /work/ 2>/dev/null")
+    return "\n".join(lines)
+
+
 def _last_cycle(path: Path) -> int | None:
     if not path.exists():
         return None
@@ -405,6 +433,7 @@ def run_assertions(
     reset_cycles: int = 2,
     build_timeout: int = 900,
     run_timeout: int = 300,
+    batch_size: int = 1,
 ) -> BenchReport:
     """Compile the pack against `dut` once, then simulate each trace in its own process.
 
@@ -412,6 +441,10 @@ def run_assertions(
     the same shape a `plan.json` calls `stimulus`. Every trace must be the same
     length; a ragged stimulus is refused rather than truncated. `resets`, when
     given, is one 0/1 sequence per trace: 1 asserts the reset port for that cycle.
+
+    `batch_size` puts that many traces in one container run (each still its own
+    process). 1 starts a container per trace, which is right for a handful and
+    wasteful for thousands; the traces themselves are unchanged either way.
     """
     spec = validate_spec(spec)
     if not traces:
@@ -447,16 +480,15 @@ def run_assertions(
             encoding="utf-8",
             newline="\n",
         )
-        words = [
-            word
-            for index, trace in enumerate(traces)
-            for word in _words(
+        for index, trace in enumerate(traces):
+            words = _words(
                 spec, trace, cycles, resets[index] if resets is not None else None
             )
-        ]
-        (work / "stim.hex").write_text(
-            "\n".join(f"{word:x}" for word in words) + "\n", encoding="utf-8", newline="\n"
-        )
+            text = "\n".join(f"{word:x}" for word in words) + "\n"
+            (work / f"stim.{index}.hex").write_text(text, encoding="utf-8", newline="\n")
+            if index == 0:
+                # The single-trace path and the source tests read this name.
+                (work / "stim.hex").write_text(text, encoding="utf-8", newline="\n")
         build = (
             f"verilator --binary --timing -Wno-fatal -j 2 --assert -DFORMAL "
             f"--top-module {TOP} {TOP}.sv dut.sv props_locked.sv"
@@ -473,44 +505,89 @@ def run_assertions(
             raise RuntimeError(f"verilator did not build the bench (rc {code}): {_tail(output)}")
 
         verdicts: list[TraceVerdict] = []
-        for index in range(len(traces)):
-            code, output = _docker_run(
-                work,
-                f"./obj_dir/V{TOP} +trace={index} +cycles={cycles}",
-                image=image,
-                docker=docker,
-                timeout=run_timeout,
-                name=f"bendeda-tf-trace-{uuid4().hex[:8]}",
-            )
-            match = ASSERTION.search(output)
-            if match:
-                message = next(
-                    (line.strip() for line in output.splitlines() if "Assertion failed" in line),
-                    output.strip()[:400],
+        size = max(1, int(batch_size))
+        for start in range(0, len(traces), size):
+            indices = list(range(start, min(start + size, len(traces))))
+            if len(indices) == 1:
+                index = indices[0]
+                code, output = _docker_run(
+                    work,
+                    f"cp stim.{index}.hex stim.hex && "
+                    f"./obj_dir/V{TOP} +trace=0 +cycles={cycles}",
+                    image=image,
+                    docker=docker,
+                    timeout=run_timeout,
+                    name=f"bendeda-tf-trace-{uuid4().hex[:8]}",
                 )
-                source = SOURCE_LINE.search(message)
-                observed = _last_cycle(work / "cycle.txt")
-                verdicts.append(
-                    TraceVerdict(
-                        trace=index,
-                        cycles=cycles,
-                        failure=Failure(
-                            assertion=match.group(1),
-                            # The pack judges a transition one edge after it happens;
-                            # the trace cycle is the iteration before the report.
-                            cycle=observed - 1 if observed is not None and observed > 0 else None,
-                            observed_at=observed,
-                            line=int(source.group(1)) if source else None,
-                            message=message,
-                        ),
-                    )
-                )
-            elif code != 0:
-                raise RuntimeError(
-                    f"trace {index}: the bench failed without an assertion (rc {code}): {_tail(output)}"
-                )
+                outputs = {index: (code, output, work / "cycle.txt")}
             else:
-                verdicts.append(TraceVerdict(trace=index, cycles=cycles, failure=None))
+                # A batch is one container but not one simulation: the loop starts a
+                # process per trace, so a failed assertion still stops only its trace.
+                # The script is a file rather than an argument: a 512-trace chunk is
+                # longer than Windows' command-line limit (WinError 206).
+                script = work / f"batch-{start}.sh"
+                script.write_text(
+                    _trace_script(cycles, indices), encoding="utf-8", newline="\n"
+                )
+                code, output = _docker_run(
+                    work,
+                    f"bash {script.name}",
+                    image=image,
+                    docker=docker,
+                    timeout=max(run_timeout, min(len(indices) * 10, 7200)),
+                    name=f"bendeda-tf-batch-{uuid4().hex[:8]}",
+                )
+                if code != 0:
+                    raise RuntimeError(
+                        f"the trace batch exited {code} without a readable result: {_tail(output)}"
+                    )
+                outputs = {}
+                for index in indices:
+                    out_path = work / f"trace.{index}.out"
+                    rc_path = work / f"trace.{index}.rc"
+                    if not out_path.exists() or not rc_path.exists():
+                        raise RuntimeError(
+                            f"trace {index}: the batch did not write its output and status files"
+                        )
+                    outputs[index] = (
+                        int(rc_path.read_text(encoding="utf-8").strip()),
+                        out_path.read_text(encoding="utf-8", errors="replace"),
+                        work / f"cycle.{index}.txt",
+                    )
+
+            for index in indices:
+                code, output, cycle_path = outputs[index]
+                match = ASSERTION.search(output)
+                if match:
+                    message = next(
+                        (line.strip() for line in output.splitlines() if "Assertion failed" in line),
+                        output.strip()[:400],
+                    )
+                    source = SOURCE_LINE.search(message)
+                    observed = _last_cycle(cycle_path)
+                    verdicts.append(
+                        TraceVerdict(
+                            trace=index,
+                            cycles=cycles,
+                            failure=Failure(
+                                assertion=match.group(1),
+                                # The pack judges a transition one edge after it
+                                # happens; the trace cycle is the iteration before
+                                # the report.
+                                cycle=observed - 1 if observed is not None and observed > 0 else None,
+                                observed_at=observed,
+                                line=int(source.group(1)) if source else None,
+                                message=message,
+                            ),
+                        )
+                    )
+                elif code != 0:
+                    raise RuntimeError(
+                        f"trace {index}: the bench failed without an assertion "
+                        f"(rc {code}): {_tail(output)}"
+                    )
+                else:
+                    verdicts.append(TraceVerdict(trace=index, cycles=cycles, failure=None))
 
     return BenchReport(
         image=image, image_id=_image_id(docker, image), declared=declared, verdicts=verdicts

@@ -274,6 +274,7 @@ def cmd_tf_run(args: argparse.Namespace) -> int:
             reset_cycles=args.reset_cycles,
             build_timeout=args.timeout,
             run_timeout=args.timeout,
+            batch_size=args.batch,
         )
     except (OSError, ValueError) as exc:
         print(f"bendeda tf run: {exc}", file=sys.stderr)
@@ -314,8 +315,8 @@ def cmd_tf_run(args: argparse.Namespace) -> int:
         )
         if report.traces < 10000:
             print(
-                "  note: this is a development sample; an admission run needs 10,000 "
-                "traces (one simulator process per trace at present)",
+                "  note: this is below the 10,000-trace admission run; pass "
+                "--traces 10000 to run the metric as specified",
                 file=sys.stderr,
             )
     return report.exit_code()
@@ -804,8 +805,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("task", nargs="?", help="task package with LAWS.bend, model.bend and props_locked.sv")
     sp.add_argument("--dut", default=None, help="the design the pack is instantiated in (dut.sv)")
     sp.add_argument("--spec", default=None, help="the design's port manifest (the plan's dut.json)")
-    sp.add_argument("--traces", type=int, default=200,
-                    help="random traces per run (default 200; admission needs 10,000)")
+    sp.add_argument("--traces", type=int, default=10000,
+                    help="random traces per run (default: the 10,000 the admission rule asks for)")
+    sp.add_argument("--batch", type=int, default=512,
+                    help="traces per container run, one simulator process each (default 512)")
     sp.add_argument("--cycles", type=int, default=8, help="cycles per trace (default 8)")
     sp.add_argument("--seed", type=int, default=20261128)
     sp.add_argument("--image", default=None, help="simulator image (default: the pinned oss-cad image)")
