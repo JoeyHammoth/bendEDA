@@ -412,7 +412,7 @@ inside it; Windows has no uid, so it keeps the image user.
 
 ```console
 $ bendeda run --matrix experiments/matrices/smoke.json --dry-run
-{"n": 1, "cell": "C0-toy_counter-s1", "task": "toy_counter", "arm": "C0", "seed": 1}
+{"n": 1, "cell": "C0-toy_counter-s1", "task": "toy_counter", "arm": "C0", "seed": 1, "network": "bendeda-offline", "egress": "bendeda-egress"}
 run: 1 cell(s) in smoke; nothing was executed
 
 $ bendeda run --matrix experiments/matrices/smoke.json --limit 1
@@ -421,6 +421,11 @@ run: 1 cell(s), 0 complete, 1 incomplete
 $ echo $?
 3
 ```
+
+`network` and `egress` are the two legs the cell would create, with the matrix
+defaults folded in: `smoke.json` names only the internal network, and the dry run
+still says which egress bridge the proxy would join. A cell that actually runs
+records the same pair in `environment.json`.
 
 Each cell starts a sandbox, runs `command` inside it, records the submission, tears the
 sandbox down, re-executes the declared gates on the artifacts, and writes `events.jsonl`,

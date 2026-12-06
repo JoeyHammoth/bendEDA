@@ -4,6 +4,34 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-06 - A matrix declares its egress leg, not only the internal network
+
+**Decided:** `egress` is a matrix field, with the runner's default
+(`bendeda-egress`) and the same validation: the loader refuses a value equal to
+`network`. It is folded into the prereg hash, carried into each cell's `AgentSpec`,
+and written in `environment.json` as `networks.egress` beside `networks.internal`.
+
+**Why:** the dual-homed runner made the proxy's second leg part of the sandbox, but a
+matrix could name only the internal network; every cell then used one constant, so a
+run could not declare the topology it was measured on. Two runs against different
+egress bridges also hashed to the same prereg, which is the confusion the prereg
+hash exists to prevent. A field a result depends on belongs in the declaration that
+is frozen before the run.
+
+**Cost:** the field is hashed, so adding it changed every existing matrix's prereg —
+intended, because a run whose meaning moved under it is not the run that was frozen.
+A matrix that names an egress network needs it to be creatable and distinct from the
+internal one; `plan` refuses equal names before anything starts.
+
+**Evidence:** `tests/test_matrix.py` covers the default, a custom value reaching the
+prereg and the cell environment, and refusal of `egress == network`;
+`experiments/README.md` documents the field beside `network`; and
+`tests/test_runner.py::TestLiveDualHomedSandbox` starts a custom pair of legs and
+checks the proxy on both and the agent on one. `bendeda run --dry-run` now prints each
+planned cell's `network` and `egress` with the defaults resolved.
+
+---
+
 ## 2026-12-06 - LA7 is a joined number, and the negative control is a 500-trace run
 
 **Decided:** B1's LA7 row moves from `skip` to measured evidence from `bendeda tf

@@ -712,9 +712,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"run: prereg {matrix.prereg[:16]} (order: {declared_order})", file=sys.stderr)
     if args.dry_run:
         for number, cell in enumerate(cells, start=1):
+            # The legs are printed with the defaults folded in: a matrix need not
+            # declare `egress`, but the cell it plans always runs on one.
             print(json.dumps({
                 "n": number, "cell": cell.label, "task": cell.task.name,
                 "arm": cell.arm, "seed": cell.seed,
+                "network": matrix.network, "egress": matrix.egress,
             }))
         print(f"run: {len(cells)} cell(s) in {matrix.name}; nothing was executed")
         return EXIT_OK
