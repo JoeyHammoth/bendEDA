@@ -147,6 +147,14 @@ recorded calls can be replayed through a stub transport. Step 4 needs step 2 to 
 real, and step 2 is where the first measurable RF comes from. Until then, the honest
 report is the one `policy-proxy.md` already gives: decisions replay, outcomes do not.
 
+**Status (2026-12-06).** Step 1 is done. `AuditLog` writes `t`, `run_id`, `seq`,
+`actor: proxy`, `type: tool_call`, `tool`, `args_sha256`, the `policy` block and
+`detail.resource`, and `tests/test_proxy.py` checks a written line against the schema
+file itself. `replay` reads the `policy` decision (the schema's `block` translated
+to the policy's `deny`) and `detail.resource`; `score.submitted` reads the same block.
+There is still no `result_sha256`, because the proxy does not serve the call yet —
+step 2, not a missing field.
+
 ## What this changes elsewhere
 
 - `bendeda/schemas/event.schema.json` is currently a promise the writer does not keep.

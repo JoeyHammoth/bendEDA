@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from bendeda.budget import EXCLUDED_EVENT, Limits
-from bendeda.proxy import Policy
+from bendeda.proxy import BLOCK, Policy
 
 #: The rule the proxy writes when it refuses a call for exceeding the allowance.
 BUDGET_RULE = "budget"
@@ -78,6 +78,26 @@ class ReplayReport:
         }
 
 
+def resource_of(event: dict[str, Any]) -> str:
+    """The resource a line recorded. It lives in `detail`, because the event
+    schema's top level is closed and allows no `resource` field of its own."""
+    detail = event.get("detail")
+    if isinstance(detail, dict) and isinstance(detail.get("resource"), str):
+        return str(detail["resource"])
+    return ""
+
+
+def decision_of(event: dict[str, Any]) -> str:
+    """The logged decision in the policy's vocabulary (`allow` / `deny`).
+
+    The schema spells a refusal `block`; the policy spells it `deny`. Translating
+    once, here, keeps the comparison against a fresh decision honest.
+    """
+    policy = event.get("policy")
+    logged = str(policy.get("decision")) if isinstance(policy, dict) else ""
+    return "deny" if logged == BLOCK else logged
+
+
 def read_events(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
     events: list[dict[str, Any]] = []
     problems: list[str] = []
@@ -90,8 +110,13 @@ def read_events(path: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
         except json.JSONDecodeError as exc:
             problems.append(f"line {number}: invalid JSON ({exc})")
             continue
-        if not isinstance(event, dict) or "tool" not in event or "resource" not in event:
-            problems.append(f"line {number}: no tool/resource")
+        if not isinstance(event, dict) or "tool" not in event:
+            problems.append(f"line {number}: no tool")
+            continue
+        # The harness's infrastructure marker is not a tool call the proxy saw;
+        # it has no resource to re-decide. Every other line must name one.
+        if event.get("tool") != EXCLUDED_EVENT and not resource_of(event):
+            problems.append(f"line {number}: no detail.resource")
             continue
         events.append(event)
     return events, problems
@@ -115,14 +140,15 @@ def replay(
     calls = 0
     for event in events:
         tool = str(event["tool"])
-        resource = str(event["resource"])
+        resource = resource_of(event)
         if tool == EXCLUDED_EVENT:
             # The harness wrote this when the sandbox failed; the policy never saw it.
             continue
         seen = calls
         calls += 1
-        logged = str(event.get("action", ""))
-        logged_rule = str(event.get("rule", ""))
+        logged = decision_of(event)
+        block = event.get("policy")
+        logged_rule = str(block.get("rule", "")) if isinstance(block, dict) else ""
         seq = int(event.get("seq", 0))
         if logged_rule == BUDGET_RULE:
             if limits is None:

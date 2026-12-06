@@ -82,13 +82,15 @@ def submitted(events: Sequence[dict[str, Any]]) -> bool:
 
     A refused `submit` is still one JSONL line with `tool: submit`, and counting any
     such line made a policy that forbids submission look like an arm that submitted —
-    which turned a refused call into `S=1` in the first matrix run.
+    which turned a refused call into `S=1` in the first matrix run. The decision is
+    read from the event schema's `policy` block, which is where the proxy writes it.
     """
     for event in events:
         if event.get("tool") != SUBMIT_EVENT:
             continue
-        action = event.get("action")
-        if action is None or str(action).lower() == "allow":
+        policy = event.get("policy")
+        decision = policy.get("decision") if isinstance(policy, dict) else None
+        if str(decision).lower() == "allow":
             return True
     return False
 

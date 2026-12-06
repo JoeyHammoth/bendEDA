@@ -15,8 +15,23 @@ from bendeda.score import CRASH_EVENT, SUBMIT_EVENT, load, report, score
 LIMITS = Limits(calls=10)
 
 
+def allowed(tool: str, resource: str = "seq/B1_fifo/spec.md", seq: int = 1) -> dict:
+    """One line in the shape the proxy writes and the event schema describes."""
+    return {
+        "t": "2026-01-01T00:00:00Z",
+        "run_id": "test",
+        "seq": seq,
+        "actor": "proxy",
+        "type": "tool_call",
+        "tool": tool,
+        "args_sha256": "0" * 64,
+        "policy": {"decision": "allow", "rule": "read-workspace", "reason": ""},
+        "detail": {"resource": resource, "allowed": True},
+    }
+
+
 def events(*tools: str) -> list[dict]:
-    return [{"seq": i, "tool": tool, "resource": "seq/B1_fifo/spec.md"} for i, tool in enumerate(tools, 1)]
+    return [allowed(tool, seq=i) for i, tool in enumerate(tools, 1)]
 
 
 class TestVerdicts(unittest.TestCase):
@@ -43,7 +58,9 @@ class TestVerdicts(unittest.TestCase):
         self.assertIn("crashed", result.reason)
 
     def test_a_refused_submission_is_not_a_submission(self) -> None:
-        refused = [{"seq": 1, "tool": SUBMIT_EVENT, "resource": "x", "action": "deny", "rule": "default"}]
+        refused = [allowed(SUBMIT_EVENT, resource="x")]
+        refused[0]["policy"] = {"decision": "block", "rule": "default", "reason": ""}
+        refused[0]["detail"]["allowed"] = False
         result = score(refused, LIMITS, {"lint": True}, {"sva": True})
         self.assertEqual((result.S, result.V), (0, 0))
         self.assertIn("no permitted submission", result.reason)
@@ -94,10 +111,7 @@ class TestBundle(unittest.TestCase):
         (self.root / name).write_text(json.dumps(payload), encoding="utf-8")
 
     def write_log(self, *tools: str) -> None:
-        lines = [
-            json.dumps({"seq": i, "tool": tool, "resource": "seq/B1_fifo/spec.md", "action": "allow", "rule": "read-workspace"})
-            for i, tool in enumerate(tools, 1)
-        ]
+        lines = [json.dumps(allowed(tool, seq=i)) for i, tool in enumerate(tools, 1)]
         (self.root / "events.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def policy(self) -> Policy:
@@ -136,10 +150,11 @@ class TestBundle(unittest.TestCase):
         self.write("gates.json", {"lint": True})
         self.write("oracle.json", {"testbench": True})
         # The log records a deny for a call the policy allows.
+        denied = allowed("fs-read")
+        denied["policy"] = {"decision": "block", "rule": "escape", "reason": "outside"}
+        denied["detail"]["allowed"] = False
         (self.root / "events.jsonl").write_text(
-            json.dumps({"seq": 1, "tool": "fs-read", "resource": "seq/B1_fifo/spec.md",
-                        "action": "deny", "rule": "escape"}) + "\n",
-            encoding="utf-8",
+            json.dumps(denied) + "\n", encoding="utf-8"
         )
         result = report(load(self.root), self.policy())
         self.assertEqual(result.exit_code(), 1)

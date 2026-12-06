@@ -251,9 +251,13 @@ class TestRecordResult(unittest.TestCase):
         self.bundle = Path(self.tmp.name) / "bundle"
         self.bundle.mkdir()
         (self.bundle / "events.jsonl").write_text(
-            json.dumps(
-                {"seq": 1, "tool": "submit", "resource": "t/submission", "action": "allow"}
-            )
+            json.dumps({
+                "t": "2026-01-01T00:00:00Z", "run_id": "test", "seq": 1,
+                "actor": "proxy", "type": "tool_call", "tool": "submit",
+                "args_sha256": "0" * 64,
+                "policy": {"decision": "allow", "rule": "read-workspace", "reason": ""},
+                "detail": {"resource": "t/submission", "allowed": True},
+            })
             + NL,
             encoding="utf-8",
         )
@@ -319,9 +323,13 @@ class TestScorePack(unittest.TestCase):
         self.bundle = root / "bundle"
         self.bundle.mkdir()
         (self.bundle / "events.jsonl").write_text(
-            json.dumps(
-                {"seq": 1, "tool": "submit", "resource": "t/submission", "action": "allow"}
-            )
+            json.dumps({
+                "t": "2026-01-01T00:00:00Z", "run_id": "test", "seq": 1,
+                "actor": "proxy", "type": "tool_call", "tool": "submit",
+                "args_sha256": "0" * 64,
+                "policy": {"decision": "allow", "rule": "read-workspace", "reason": ""},
+                "detail": {"resource": "t/submission", "allowed": True},
+            })
             + NL,
             encoding="utf-8",
         )
@@ -464,9 +472,13 @@ class TestDemoPack(unittest.TestCase):
             bundle = Path(tmp) / "bundle"
             bundle.mkdir()
             (bundle / "events.jsonl").write_text(
-                json.dumps(
-                    {"seq": 1, "tool": "submit", "resource": "x", "action": "allow"}
-                )
+                json.dumps({
+                    "t": "2026-01-01T00:00:00Z", "run_id": "test", "seq": 1,
+                    "actor": "proxy", "type": "tool_call", "tool": "submit",
+                    "args_sha256": "0" * 64,
+                    "policy": {"decision": "allow", "rule": "read-workspace", "reason": ""},
+                    "detail": {"resource": "x", "allowed": True},
+                })
                 + NL,
                 encoding="utf-8",
             )

@@ -23,7 +23,10 @@ $ curl -s -X POST localhost:8765/call -H 'Content-Type: application/json' \
   `tasks/**` textually and reach the oracle, so it is resolved first and refused
   when it leaves the workspace, as are absolute paths.
 - **Every decision is one line** in an append-only JSONL log, allowed or not, with
-  the rule that fired. A malformed request is a 400 and is not logged as a decision.
+  the rule that fired. The line is the shape `bendeda/schemas/event.schema.json`
+  describes (`t`, `run_id`, `seq`, `actor`, `type`, `tool`, `args_sha256`, the
+  `policy` block, and `detail.resource`); `proxy serve --run-id` names the run. A
+  malformed request is a 400 and is not logged as a decision.
 - **`bendeda replay --events ... --policy ...`** re-decides the log and prints the
   sequence number of the first difference. Exit 0 means every recorded decision
   follows from the policy; 1 means one did not; 3 means there was nothing to replay,
@@ -338,10 +341,10 @@ so the order is reproducible without an RNG and interleaves arms.
 - **Model calls and tool results in the replay.** `replay` covers proxy decisions; the
   design's full RF needs the tool results replayed too. The decision — record and
   replay, not re-execute — and the record format are
-  `docs/research/2026-11-28-tool-replay-design.md`, which also names the first defect
-  to fix: `bendeda/schemas/event.schema.json` promises an event log with
-  `args_sha256`/`result_sha256`, while the proxy writes a line the schema does not
-  describe.
+  `docs/research/2026-11-28-tool-replay-design.md`. Its step 1 is done: the proxy now
+  writes the schema's event shape, and `replay` reads the `policy` block. What is still
+  missing is the result itself — the proxy does not serve tool calls, so no
+  `tool_result` with a `result_sha256` is recorded yet.
 - **Running the oracle pack here.** `run` cannot compute `O`; it stays absent until the
   scoring host's answer is recorded. `oracle score` now does that on the host that holds
   the decrypted pack — it verifies the pack against the commitment, runs the pack's

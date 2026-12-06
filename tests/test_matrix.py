@@ -126,7 +126,13 @@ class TestExecuteCell(unittest.TestCase):
         def submit(agent, resource):
             self.calls.append(("submit", resource))
             with bundle_events["path"].open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps({"seq": 1, "tool": "submit", "resource": resource, "action": "allow", "rule": "read-workspace"}) + "\n")
+                handle.write(json.dumps({
+                    "t": "2026-01-01T00:00:00Z", "run_id": "test", "seq": 1,
+                    "actor": "proxy", "type": "tool_call", "tool": "submit",
+                    "args_sha256": "0" * 64,
+                    "policy": {"decision": "allow", "rule": "read-workspace", "reason": ""},
+                    "detail": {"resource": resource, "allowed": True},
+                }) + "\n")
             return 0, "200"
 
         def down(spec):
@@ -196,8 +202,11 @@ class TestExecuteCell(unittest.TestCase):
             for number in range(2):
                 with events.open("a", encoding="utf-8") as handle:
                     handle.write(json.dumps({
-                        "seq": number + 1, "tool": "fs-read", "resource": f"f{number}",
-                        "action": "deny", "rule": "budget",
+                        "t": "2026-01-01T00:00:00Z", "run_id": "test", "seq": number + 1,
+                        "actor": "proxy", "type": "tool_call", "tool": "fs-read",
+                        "args_sha256": "0" * 64,
+                        "policy": {"decision": "block", "rule": "budget", "reason": "ceiling"},
+                        "detail": {"resource": f"f{number}", "allowed": False},
                     }) + "\n")
             return 1, "urllib.error.HTTPError: HTTP Error 429: Too Many Requests", False
 

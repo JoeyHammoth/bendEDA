@@ -85,8 +85,41 @@ class TestAuditLog(unittest.TestCase):
         lines = self.events.read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 2)
         first, second = (json.loads(line) for line in lines)
-        self.assertEqual((first["seq"], first["allowed"], first["rule"]), (1, True, "read-workspace"))
-        self.assertEqual((second["seq"], second["allowed"], second["rule"]), (2, False, "deny-oracle"))
+        self.assertEqual(
+            (first["seq"], first["policy"]["decision"], first["policy"]["rule"]),
+            (1, "allow", "read-workspace"),
+        )
+        self.assertEqual(
+            (second["seq"], second["policy"]["decision"], second["policy"]["rule"]),
+            (2, "block", "deny-oracle"),
+        )
+        self.assertEqual((first["run_id"], first["actor"], first["type"]), ("unassigned", "proxy", "tool_call"))
+
+    def test_a_written_line_matches_the_shipped_event_schema(self) -> None:
+        handle_call(policy(), self.log, {"tool": "fs-read", "resource": "tasks/a"})
+        event = json.loads(self.events.read_text(encoding="utf-8").splitlines()[0])
+        schema = json.loads(
+            (ROOT / "bendeda" / "schemas" / "event.schema.json").read_text(encoding="utf-8")
+        )
+        # These are the schema's own constraints, so the test fails with the schema
+        # when the writer drifts rather than with a second copy of the format.
+        for field in schema["required"]:
+            self.assertIn(field, event)
+        self.assertLessEqual(set(event), set(schema["properties"]))
+        self.assertIn(event["actor"], schema["properties"]["actor"]["enum"])
+        self.assertIn(event["type"], schema["properties"]["type"]["enum"])
+        self.assertIn(
+            event["policy"]["decision"],
+            schema["properties"]["policy"]["properties"]["decision"]["enum"],
+        )
+        self.assertRegex(event["args_sha256"], schema["properties"]["args_sha256"]["pattern"])
+        try:
+            import jsonschema  # type: ignore
+        except ImportError:
+            # The structural checks above still ran; only format keywords
+            # (`date-time`) go unchecked without the optional dependency.
+            return
+        jsonschema.validate(event, schema)
 
     def test_a_denied_call_answers_403_and_a_malformed_one_400(self) -> None:
         self.assertEqual(handle_call(policy(), self.log, {"tool": "fs-read", "resource": "oracle/a"})[0], 403)
@@ -131,7 +164,7 @@ class TestServer(unittest.TestCase):
         self.call("fs-read", "tasks/a")
         self.call("net", "example.com/x")
         events = [json.loads(line) for line in self.log.path.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([event["allowed"] for event in events], [True, False])
+        self.assertEqual([event["detail"]["allowed"] for event in events], [True, False])
 
     def test_health_reports_the_default(self) -> None:
         with urllib.request.urlopen(self.base + "/health", timeout=10) as response:
@@ -214,8 +247,15 @@ class TestReplay(unittest.TestCase):
         self.assertEqual(report.matched, 0)
 
     def test_a_malformed_line_is_reported_rather_than_skipped(self) -> None:
-        self.events.write_text('{"tool": "fs-read", "resource": "tasks/a", "action": "allow", "rule": "read-workspace"}'
-                               + NL + "not json" + NL, encoding="utf-8")
+        self.events.write_text(
+            json.dumps({
+                "t": "2026-01-01T00:00:00Z", "run_id": "r", "seq": 1, "actor": "proxy",
+                "type": "tool_call", "tool": "fs-read", "args_sha256": "0" * 64,
+                "policy": {"decision": "allow", "rule": "read-workspace", "reason": ""},
+                "detail": {"resource": "tasks/a", "allowed": True},
+            }) + NL + "not json" + NL,
+            encoding="utf-8",
+        )
         report = replay(self.events, policy())
         self.assertEqual(report.exit_code(), 1)
         self.assertEqual(len(report.malformed), 1)
