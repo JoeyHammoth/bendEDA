@@ -163,9 +163,19 @@ re-hashes every stored result and reports a missing or altered file as a `result
 divergence. `budget` counts only `tool_call` lines, so an answered call is still one
 call.
 
-Steps 4-5 remain: no arm's command drives this transport yet, so recorded results
-are verified but a re-run is not served them and RF is not reported. `net` stays
-decision-only (501, no result line) until there is a transport for it.
+Steps 4 and 5 are now implemented as `bendeda rf`. It copies the workspace, serves
+every recorded answer to the arm's command through `ReplayTransport` (a miss is a
+409, never a fresh read), applies served writes to the copy so the gates and the
+digest can see them, and compares `submission_digest` and `S` — plus `V` when the
+recorded gates are named — with a `cell.json`. `run` now writes `submission_sha256`,
+so a cell is its own expectation, and `rf --summary` reports RF over the replayed
+cells as reproduced / measured, `null` when none recorded results.
+
+What is still not automatic is RF over a whole matrix: the matrix mutates the task
+package in place, so a bundle has no pristine baseline and `rf` needs the workspace
+supplied. `net` and MCP now have transports (`NetTransport`, `McpTransport`) and
+record their bytes like a file read; `submit` stays decided-only, which is what `S`
+reads.
 
 ## What this changes elsewhere
 

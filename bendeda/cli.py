@@ -339,28 +339,47 @@ def cmd_proxy_decide(args: argparse.Namespace) -> int:
 
 
 def cmd_proxy_serve(args: argparse.Namespace) -> int:
-    from bendeda.proxy import AuditLog, Policy, Workspace, serve
+    from bendeda.proxy import (
+        AuditLog,
+        McpTransport,
+        NetTransport,
+        Policy,
+        Toolbox,
+        Workspace,
+        serve,
+    )
 
     try:
         policy = Policy.load(args.policy)
-        workspace = Workspace(args.workspace, policy=policy)
-    except (OSError, ValueError) as exc:
+        transports: list[object] = [Workspace(args.workspace, policy=policy)]
+        if args.net:
+            transports.append(NetTransport(policy))
+        if args.mcp:
+            config = json.loads(Path(args.mcp).read_text(encoding="utf-8"))
+            commands = config.get("tools") if isinstance(config, dict) else None
+            if not isinstance(commands, dict):
+                raise ValueError(f"{args.mcp}: expected an object with a tools map")
+            transports.append(McpTransport(commands))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"bendeda proxy serve: {exc}", file=sys.stderr)
         return EXIT_USAGE
     results = args.results or str(Path(args.events).parent / "results")
     log = AuditLog(args.events, run_id=args.run_id, results_dir=results)
+    transport = Toolbox(*transports)
     server = serve(
         policy,
         log,
         host=args.host,
         port=args.port,
         max_calls=args.max_calls,
-        workspace=workspace,
+        workspace=transport,
     )
     host, port = server.server_address[:2]
+    served = "fs" + (", net" if args.net else "") + (", mcp" if args.mcp else "")
     print(
         f"proxy: listening on http://{host}:{port}, default {policy.default}, "
-        f"{len(policy.rules)} rule(s), events -> {args.events}, results -> {results}",
+        f"{len(policy.rules)} rule(s), serving {served}, events -> {args.events}, "
+        f"results -> {results}",
         flush=True,
     )
     try:
@@ -708,6 +727,101 @@ def cmd_run(args: argparse.Namespace) -> int:
     return EXIT_OK if complete == len(records) else EXIT_NOT_IMPLEMENTED
 
 
+def cmd_rf(args: argparse.Namespace) -> int:
+    """Re-run an arm against its recorded results and compare the outcome.
+
+    Exit 0 means the submission digest and the verdicts matched, 1 means one did
+    not, and 3 means nothing was compared — no calls were recorded, or no recorded
+    outcome was supplied. A run with no calls is `null`, never a faithful one.
+    """
+    from bendeda import rf
+    from bendeda.budget import Limits
+    from bendeda.proxy import Policy
+
+    if args.summary:
+        root = Path(args.summary)
+        try:
+            payloads = [
+                json.loads(path.read_text(encoding="utf-8"))
+                for path in sorted(root.rglob("rf.json"))
+            ]
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"bendeda rf: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+        data = rf.summarise(payloads)
+        value = "null" if data["rf"] is None else f"{data['rf']:.3f}"
+        print(
+            f"rf: {data['reproduced']}/{data['measured']} measured cell(s) reproduced, "
+            f"RF {value} over {data['cells']} cell(s)"
+        )
+        if data["rf"] is None:
+            print("  no cell recorded a tool call, so there is nothing to replay", file=sys.stderr)
+            return EXIT_NOT_IMPLEMENTED
+        return EXIT_OK if data["reproduced"] == data["measured"] else 1
+
+    command = list(args.arm)
+    if command and command[0] == "--":
+        command = command[1:]
+    missing = [
+        flag
+        for flag, value in (
+            ("--events", args.events),
+            ("--policy", args.policy),
+            ("--results", args.results),
+            ("--workspace", args.workspace),
+            ("--submission", args.submission),
+        )
+        if not value
+    ]
+    if missing or not command:
+        print(
+            "bendeda rf: needs " + ", ".join(missing or []) + (" and a command" if not command else ""),
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    try:
+        policy = Policy.load(args.policy)
+        expected = rf.load_expected(args.expected) if args.expected else None
+        gates = tuple(name.strip() for name in (args.gates or "").split(",") if name.strip())
+        payload = rf.replay_outcome(
+            args.events,
+            policy,
+            args.results,
+            args.workspace,
+            command,
+            args.submission,
+            expected=expected,
+            limits=Limits(calls=args.max_calls),
+            gate_names=gates,
+            image=args.image,
+            timeout=args.timeout,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"bendeda rf: {exc}", file=sys.stderr)
+        print("  nothing was replayed, so this is not a pass (exit 3).", file=sys.stderr)
+        return EXIT_NOT_IMPLEMENTED
+
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(text, encoding="utf-8", newline="")
+    if args.json:
+        print(text, end="")
+    else:
+        print(
+            f"rf: {payload['served']}/{payload['calls']} call(s) served from the record, "
+            f"{len(payload['misses'])} miss(es)"
+        )
+        digest = payload["submission_sha256"] or "(no submission)"
+        print(f"  submission {digest[:16]}, recorded {str(payload['expected_submission_sha256'])[:16]}")
+        print(f"  S {payload['S']} (recorded {payload['expected_S']}), V {payload['V']} (recorded {payload['expected_V']})")
+        value = "null" if payload["rf"] is None else ("reproduced" if payload["rf"] else "diverged")
+        print(f"  RF {value}: {payload['reason']}")
+    if payload["rf"] is None:
+        return EXIT_NOT_IMPLEMENTED
+    return EXIT_OK if payload["rf"] else 1
+
+
 def cmd_score(args: argparse.Namespace) -> int:
     """S, V and O from a run bundle. A missing result is not a pass."""
     from bendeda.proxy import Policy
@@ -945,6 +1059,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="root the fs-read/fs-write transport may touch (default .)")
     sp.add_argument("--results", default=None,
                    help="result store (default: results/ beside the audit log)")
+    sp.add_argument("--net", dest="net", action="store_true", default=True,
+                   help="serve allowed `net` calls by making the request here (default)")
+    sp.add_argument("--no-net", dest="net", action="store_false",
+                   help="decide `net` calls but answer 501: no transport")
+    sp.add_argument("--mcp", default=None,
+                   help='JSON {"tools": {name: [argv, ...]}} of stdio MCP servers to serve')
     sp.set_defaults(func=cmd_proxy_serve)
     sp = proxy_sub.add_parser("decide", help="decide one call without a server")
     sp.add_argument("--policy", required=True)
@@ -960,6 +1080,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_replay.add_argument("--results", default=None,
                           help="result store to verify tool_result lines against")
     p_replay.set_defaults(func=cmd_replay)
+
+    p_rf = sub.add_parser(
+        "rf", help="re-run an arm against its recorded results and compare the outcome"
+    )
+    p_rf.add_argument("--events", default=None, help="the recorded run's events.jsonl")
+    p_rf.add_argument("--policy", default=None, help="the policy the run was governed by")
+    p_rf.add_argument("--results", default=None, help="the recorded run's result store")
+    p_rf.add_argument("--workspace", default=None,
+                      help="a workspace to copy and re-run in (reads come from the record)")
+    p_rf.add_argument("--submission", default=None,
+                      help="submission directory relative to the workspace")
+    p_rf.add_argument("--expected", default=None,
+                      help="cell.json with submission_sha256, S and V to compare against")
+    p_rf.add_argument("--max-calls", type=int, default=400,
+                      help="the allowance the re-run is held to (default 400)")
+    p_rf.add_argument("--gates", default=None,
+                      help="comma-separated gates to re-run for V; without it V is not compared")
+    p_rf.add_argument("--image", default="bendeda/oss-cad:2026-11-20")
+    p_rf.add_argument("--timeout", type=float, default=600,
+                      help="seconds the re-run's command may take (default 600)")
+    p_rf.add_argument("--out", default=None, help="write the comparison as rf.json")
+    p_rf.add_argument("--summary", default=None,
+                      help="report RF over every rf.json under this directory")
+    p_rf.add_argument("--json", action="store_true")
+    p_rf.add_argument("arm", nargs=argparse.REMAINDER, metavar="command",
+                     help="the arm's command; prefix with -- if it takes flags")
+    p_rf.set_defaults(func=cmd_rf)
 
     p_score = sub.add_parser("score", help="compute S, V and O for a recorded run")
     p_score.add_argument("--bundle", required=True,

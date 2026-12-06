@@ -24,6 +24,7 @@ from bendeda import __version__
 from bendeda.budget import Limits, classify, read_log
 from bendeda.gates import run_gates, skipped, verdicts
 from bendeda.proxy import Policy
+from bendeda.replay import submission_digest
 from bendeda.runner import (
     AGENT_NAME,
     AgentSpec,
@@ -392,6 +393,11 @@ def execute_cell(
         skipped_gates = skipped(results)
         if skipped_gates:
             record["skipped"] = skipped_gates
+    # The digest of what was submitted is what a replay compares against. A run
+    # that submitted nothing has `None`, which RF reports as unmeasured rather
+    # than as a match.
+    record["submission"] = f"{cell.task.name}/submission"
+    record["submission_sha256"] = submission_digest(cell.task.artifacts / record["submission"])
     (bundle / "expected.json").write_text(
         json.dumps(
             {"visible_gates": list(matrix.visible_gates), "budgets": dict(matrix.budgets)},

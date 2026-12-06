@@ -39,8 +39,8 @@ $ curl -s -X POST localhost:8765/call -H 'Content-Type: application/json' \
   is also the path check — a request string never becomes a path outside it, and a
   symlink that points out of the workspace is not an entry. A result above the 1 MiB cap is refused with 413
   and recorded without a digest — a refusal, not a hash-only line that fails later.
-  `net` is still decision-only: an allowed `net` call answers 501 and writes no
-  result line, because no transport returned one.
+  `submit` is decided but not served (no transport): an allowed submit answers 501
+  and writes no result line, which is what `S` reads the decision from.
 - **Files created by another process are not in the index.** From the proxy's point
   of view they do not exist until restart; only `fs-write` adds an entry.
 - **`bendeda replay --events ... --policy ...`** re-decides the log and prints the
@@ -53,6 +53,42 @@ $ curl -s -X POST localhost:8765/call -H 'Content-Type: application/json' \
   `--results <dir>`, every `tool_result` is also checked: the stored bytes must hash
   to the logged `result_sha256`, and a missing or altered file is a `result`
   divergence. Without the flag, result lines are ignored and decisions still replay.
+
+### Network and MCP tools
+
+`proxy serve` serves more than the filesystem:
+
+```console
+$ bendeda proxy serve --policy policy.json --events run/events.jsonl --mcp mcp.json
+proxy: listening on http://127.0.0.1:8765, default deny, 5 rule(s), serving fs, net, mcp, ...
+```
+
+- **`net`** is performed by the proxy, the one process with a route. It serves only
+  an endpoint the policy names **exactly** (`host/path`, no wildcard) — the same
+  rule `Workspace` applies to writes — and builds the URL from the policy's string,
+  so a call selects an endpoint by naming it back and never contributes a character
+  of the destination. A patterned rule (`github.com/**`) is decided but answered
+  400. Loopback endpoints are served over `http`, everything else over `https`; the
+  scheme is the transport's choice, not the call's. Redirects are not followed: a
+  3xx is returned as a recorded result with its `Location`, because following it
+  would leave the allowlist the decision was made under. There is no
+  resolution-time filter for private addresses: a rule that names one is served.
+  `--no-net` keeps the old behaviour: decided, answered 501, no result line. The
+  proxy needs a route for this to return anything: run from the host it has one, but
+  the runner's proxy container is attached only to the internal network, so a `net`
+  call inside the sandbox answers 502 until it is dual-homed. That wiring is the
+  rest of #15's container work, not a missing branch here.
+- **MCP** tools are served through a pinned stdio server, one process per call, with
+  the real `initialize` → `notifications/initialized` → `tools/call` handshake. The
+  program comes from `--mcp` (`{"tools": {"bend-mcp": ["python", "-m", ...]}}`),
+  never from the request, so the agent chooses the tool and its arguments, not what
+  runs. The argv must resolve wherever the proxy runs, so a server used through the
+  runner has to be present in the proxy image. A server that cannot start, times out, or answers no `tools/call` response
+  is a 502/504 refusal with no bytes. One process per call means no state leaks
+  between calls and no server to supervise; the cost is a cold start each time.
+- Both record their bytes in the same `results/<sha256>` store, so
+  `replay --results` checks them exactly as it checks a file read, and `rf` can
+  serve them to a re-run.
 
 ## The runner: one mount, one network
 
@@ -355,16 +391,44 @@ bundles. The hash covers every declared field with defaults folded in; `order`
 (`declared`, or `hash-v1` with a seed) fixes the sequence by `sha256("<seed>:<label>")`,
 so the order is reproducible without an RNG and interleaves arms.
 
+## Replay fidelity: the run, not the call
+
+`bendeda rf` serves a recorded run's answers to a second execution of the arm's
+command, then compares the submission and the verdicts:
+
+```console
+$ bendeda rf --events runs/C0-.../events.jsonl --policy policy.json \
+    --results runs/C0-.../results --workspace tasks/seq/B1_fifo \
+    --submission tasks/B1_fifo/submission --expected runs/C0-.../cell.json \
+    --gates trace --out runs/C0-.../rf.json -- python -m my_arm
+rf: 12/12 call(s) served from the record, 0 miss(es)
+  submission 3f2a..., recorded 3f2a...
+  S 1 (recorded 1), V 1 (recorded 1)
+  RF reproduced: the submission digest and S match, and V matches
+```
+
+Reads come from the store even when the workspace copy differs — that is the
+question being asked. Writes are applied to a temporary copy of `--workspace`, so the
+gates can run and the submission can be hashed without touching the caller's tree. A
+call the record never answered is a 409 and a miss: reaching around the record would
+make the comparison claim more than it can. A tool the original proxy decided but did
+not serve (`submit`) answers 501 again, not a miss.
+
+`rf.json` is `null` when the recorded run has no results, or when there is no
+`submission_sha256` and `S` to compare — never `true` by default, and never `1.0` for
+a command-only cell. `bendeda rf --summary <dir>` reports RF over every `rf.json`
+below a run root as reproduced / measured, `null` when nothing was measured. `run`
+writes `submission_sha256` in `cell.json`, so a cell carries its own expectation.
+
 ## What does not exist yet
 
-- **RF over a matrix.** Results are now recorded and checkable: the proxy serves
-  `fs-read`/`fs-write`, stores their bytes under `results/<sha256>`, and `replay
-  --results` verifies them (steps 2 and 3 of
-  `docs/research/2026-11-28-tool-replay-design.md`). What is missing is an arm whose
-  command drives that transport, so a re-run can be served recorded results and its
-  submission and `S`/`V` compared (steps 4 and 5). Until then the repository can say
-  "the recorded results are the bytes that were returned", not "RF is measured".
-  `net` still has no transport at all.
+- **RF over a matrix without a volunteer.** `rf` measures a cell when a workspace and
+  the arm's command are supplied. `run` records the digest but does not re-run cells
+  itself, and a workspace mutated in place leaves no pristine baseline in the bundle:
+  `rf --summary` averages the cells that were replayed, not every cell of the matrix.
+  `O` is still not reproduced here, because the pack is scored on another host.
+- **A private-address check for `net`.** The policy is the allowlist; there is no
+  resolution-time filter for loopback, link-local or metadata addresses.
 - **Running the oracle pack here.** `run` cannot compute `O`; it stays absent until the
   scoring host's answer is recorded. `oracle score` now does that on the host that holds
   the decrypted pack — it verifies the pack against the commitment, runs the pack's

@@ -1,0 +1,23 @@
+{
+  "default": "deny",
+  "rules": [
+    {
+      "id": "read-workspace",
+      "action": "allow",
+      "tool": "fs-read",
+      "resource": "tasks/**"
+    },
+    {
+      "id": "write-submission",
+      "action": "allow",
+      "tool": "fs-write",
+      "resource": "tasks/toy_counter/submission/model.bend"
+    },
+    {
+      "id": "submit",
+      "action": "allow",
+      "tool": "submit",
+      "resource": "toy_counter/submission"
+    }
+  ]
+}

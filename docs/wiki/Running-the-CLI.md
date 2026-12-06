@@ -236,8 +236,15 @@ The canary GUID in `oracle_sealed/canary.txt` is refused in any file under
 
 ```bash
 bendeda proxy serve --policy policy.json --events .bend-cache/run/events.jsonl --port 8765
+bendeda proxy serve --policy policy.json --events .bend-cache/run/events.jsonl \
+  --mcp mcp.json                              # serve net and stdio MCP tools too
 bendeda proxy decide --policy policy.json --tool fs-read --resource oracle/b1/checks.md
-bendeda replay --events .bend-cache/run/events.jsonl --policy policy.json --max-calls 40
+bendeda replay --events .bend-cache/run/events.jsonl --policy policy.json --max-calls 40 \
+  --results .bend-cache/run/results           # also re-hash every stored result
+bendeda rf --events .bend-cache/run/events.jsonl --policy policy.json \
+  --results .bend-cache/run/results --workspace tasks/seq/B1_fifo \
+  --submission B1_fifo/submission --expected .bend-cache/run/cell.json \
+  --out .bend-cache/run/rf.json -- python -m my_arm
 ```
 
 The proxy answers allow/deny for every tool call and writes one JSONL line per
@@ -251,10 +258,14 @@ from it, 1 a decision does not (the sequence number and both rules are printed),
 there was nothing to replay. A `budget` refusal is the proxy's ceiling, not the
 policy's decision, so `--max-calls` supplies the allowance the run declared; the
 `infra` marker the harness writes is not a tool call and is skipped. `score` reads the
-allowance from `expected.json`, so a budget-exhausted run is still evidence. It replays
-the proxy's decisions, not a scored run: replaying tool results and model calls is the rest of
-[#15](https://github.com/JoeyHammoth/bendEDA/issues/15); `docs/policy-proxy.md` states
-what is missing.
+allowance from `expected.json`, so a budget-exhausted run is still evidence.
+
+`rf` is the outcome check: it serves the recorded results to a second run of the arm
+and compares the submission digest and `S` (and `V`, when `--gates` names them) with
+the recorded `cell.json`. It is `null` when the run recorded no results, never a
+faithful zero. Model calls are still the rest of
+[#15](https://github.com/JoeyHammoth/bendEDA/issues/15); `docs/policy-proxy.md`
+states what is missing.
 
 ## The sandbox: plan, up, check, down
 
