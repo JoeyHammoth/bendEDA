@@ -100,7 +100,10 @@ two layer lists (`tools/check_image_reproducible.py`), and then compares the res
 `--write-baseline` when a Dockerfile change is meant to move the list. The `oss-cad-image`
 job checks the suite image it has just built the same way, with `--image`: that record says
 `base_layers: 2`, because the first two layers are the toolchain base's and the base is
-rebuilt from Debian's archive on every run.
+rebuilt from Debian's archive on every run. A beaten list is kept under `superseded` in
+that file rather than deleted, and `python tools/check_layer_citations.py .` (part of `make
+hygiene`) fails when a document quotes one of those digests or sizes with nothing to say it
+moved.
 
 ## Rules
 

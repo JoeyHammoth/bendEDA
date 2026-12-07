@@ -373,9 +373,10 @@ removed for the same reason — two `--no-cache` builds two minutes apart produc
 identical layers (`sha256:60622903...`, `sha256:614f4a96...`), identical config and the
 same 518,079,933-byte size. Their ids still differ (`0a8a9cf5...`, `d98e8ecc...`)
 because the id covers the build's creation time; `docs/offline-builds.md` records the
-measurement and the one file that used to differ inside the layer. `size` is not a
-content digest for the same reason: a later build of those two layers read 518,084,029
-bytes, so the figure tracks the config and is printed rather than compared.
+measurement and the one file that used to differ inside the layer. Two more builds of those
+layers, from a fresh apt fetch the same day, read 518,079,933 again, and one other build
+read 518,084,029 — so `size` is not a content digest: it tracks the config, and the figure
+is printed rather than compared.
 
 **The suite image's layers, measured (2026-12-07).** As the Dockerfile was first written
 the suite image's own layer was neither measured nor reproducible. One `--no-cache` build

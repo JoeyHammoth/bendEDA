@@ -34,6 +34,7 @@ hygiene:
 	$(PY) tools/check_whitespace.py .
 	$(PY) tools/check_links.py .
 	$(PY) tools/check_base_pins.py
+	$(PY) tools/check_layer_citations.py .
 	$(PY) tools/check_oracle_absence.py .
 
 validate:

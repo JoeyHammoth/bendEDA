@@ -4,6 +4,34 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - A document may not quote a superseded layer shape as the live one
+
+**Decided:** `tools/check_layer_citations.py` reads `docker/layers.lock` and fails when a
+paragraph of a Markdown or lock file quotes a digest or size that only the `superseded`
+block holds without marking it historical - a date, or one of *superseded, before, earlier,
+previous, former, old, no longer, was, were, had*. It is part of `make hygiene` and a step in
+the `repository hygiene` job.
+
+**Why:** the record keeps beaten shapes so a change can be read, and prose quotes them in
+the same eight-hex, comma-grouped form as the live ones. Three times in one round a document
+described the old base as the current one: a research note called the 2026-11-24 base's apt
+layer "the suite's own layer", a paragraph said the suite comparison was still owed after it
+had been run, and a Dockerfile comment implied the size was a property of the layer set. No
+link check or number check catches that, because every one of those sentences was once true.
+
+**Cost:** the marker is coarse. A paragraph containing an unrelated "was" passes, and only
+an unmarked citation is refused; the guard makes the present-tense use of a dead value
+impossible to merge, and does not judge prose. Sizes are matched comma-grouped and bare,
+digests by prefix against the record, so an image id (`sha256:41aa2359...`) is not read as a
+layer citation.
+
+**Evidence:** 10 tests in `tests/test_layer_citations.py`, one of which runs the guard over
+this repository's own 58 files; a synthetic paragraph quoting `sha256:ddb4aa62...` fails and
+the same sentence with the date `2026-11-24` passes. The authoritative text is the tool's
+docstring and `docker/README.md`.
+
+---
+
 ## 2026-12-07 - The suite image is checked in CI, against a base it does not own
 
 **Decided:** the suite image is compared with `docker/layers.lock` in the job that builds

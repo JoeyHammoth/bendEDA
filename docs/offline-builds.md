@@ -171,6 +171,11 @@ apart then produced the same two layers (`sha256:60622903...` and
 build's creation time too; that is why a `tf run` report records the id for a within-job
 binding and the archive digest for what actually produced the simulator.
 
+The pair was built again the same day, from a fresh `apt-get` fetch: the same two layers
+and 518,079,933 bytes in both, with ids `779f775f...` and `b4ca95fc...`. One other build of
+those two layers read 518,084,029 bytes. Four reads of one number and one of another over
+identical layer content is the case the recorded-and-not-compared rule exists for.
+
 Before that fix the same pair differed at layer 1 while keeping the same size. Exporting
 both filesystems and hashing all 9,435 entries located one content difference,
 `/var/cache/ldconfig/aux-cache`, whose body is the mtimes of the libraries `ldconfig`
@@ -273,8 +278,8 @@ rebuilt from Debian's archive has a different apt layer as soon as the archive's
 versions move (a fresh base on 2026-12-07 gave `sha256:614f4a96...` and 518,084,029 bytes
 where an earlier one gave `sha256:ddb4aa62...` and 516,039,631). They are recorded, so the
 list reads as the image's, and not compared. Neither is `size`, and this pair is why: the
-same two layers read 518,079,933 bytes in the two-build measurement above and 518,084,029
-in this later build, so the figure is not a function of the layer content alone. The
+same two layers read 518,079,933 bytes in four builds and 518,084,029 in a fifth, so the
+figure is not a function of the layer content alone. The
 layers after the base's are the record's pass condition.
 
 That second layer list is also the one place the size question was answered. The suite's

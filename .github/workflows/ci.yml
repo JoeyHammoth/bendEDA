@@ -82,6 +82,10 @@ jobs:
         # The lock records the digests; the `FROM` lines are what a build reads. A pin
         # bumped in one place only makes the other a document about an image nobody uses.
         run: python tools/check_base_pins.py
+      - name: Documents do not quote a superseded layer shape as the live one
+        # `docker/layers.lock` keeps beaten shapes under `superseded` so a change can be
+        # read. Prose that quotes one without naming it as the old one reads as current.
+        run: python tools/check_layer_citations.py .
       - name: No plaintext oracle in history
         run: python tools/check_oracle_absence.py .
       - name: DCO sign-off on every commit in the pull request
