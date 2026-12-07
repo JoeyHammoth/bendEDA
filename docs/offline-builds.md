@@ -239,3 +239,11 @@ builds with `--network=none`; `bend-image` pulls the Debian digest, stages the r
 archive and builds with `--network=none`; `oss-cad-image` stages the suite archive,
 builds the toolchain base, then builds the suite with `--network=none`. The commands
 above are the same ones, run locally.
+
+`tools/check_image_reproducible.py` answers the layer question for one image without an
+export: it builds the Dockerfile twice with `--no-cache` (and, unless told otherwise,
+`--network=none`), reads each result's `RootFS.Layers`, and compares them. Exit `0` means
+the lists are identical, `1` names the layer that differs with both digests, and `3` means
+it could not measure — no daemon, no Dockerfile, or a build that failed. `make
+reproduce-images` runs it for the Bend image, the one small enough to build twice here;
+the suite image is meant for a host where a 6.5 GB build finishes.

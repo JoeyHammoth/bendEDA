@@ -94,6 +94,10 @@ docker build -f docker/Dockerfile.oss-cad-base -t bendeda/oss-cad-base:2026-11-2
 docker build -f docker/Dockerfile.oss-cad      -t bendeda/oss-cad:2026-11-20 .
 ```
 
+`make reproduce-images` builds `docker/Dockerfile.bend` twice with `--no-cache` and compares
+the two layer lists (`tools/check_image_reproducible.py`); the recorded baseline is in
+`docker/versions.lock` under `bend.layers`.
+
 ## Rules
 
 1. **Do not commit prebuilt images.** Dockerfiles and build scripts only, until a

@@ -41,6 +41,32 @@ gave `sha256:32c1c1b8...`, `sha256:cebb6c47...` and `sha256:45f9da10...`; `diff 
 
 ---
 
+## 2026-12-07 - "Reproducible" now has a command, not only a paragraph
+
+**Decided:** `tools/check_image_reproducible.py` builds a Dockerfile twice with
+`--no-cache --network=none`, reads both images' `RootFS.Layers` and compares them; `make
+reproduce-images` runs it for `docker/Dockerfile.bend`. Exit `0` means identical, `1` names
+the layer that differs with both digests, and `3` means it could not measure.
+
+**Why:** every reproducibility claim here rested on a hand-run pair of builds whose numbers
+were then typed into a document. That is evidence, but not evidence the next person can
+reproduce without repeating the typing — and a measured claim was already wrong once in
+this line of work: the note that said the `RUN` layers normalised everything newer than
+`SOURCE_DATE_EPOCH` did not survive a probe. A command that exits `1` is harder to believe
+by accident than a paragraph that says "identical".
+
+**Cost:** it needs a daemon and two full builds, so it is neither in `hygiene` nor in CI's
+required checks; it is a target to run when a Dockerfile changes, and it leaves
+`bendeda/reproduce-check-*:a|b` in the local store. `BENDEDA_DOCKER` exists so the tests
+drive it with a script instead of a daemon.
+
+**Evidence:** six tests in `tests/test_check_image_reproducible.py` (identical lists, a
+differing layer, a layer only one build has, a failed build, no Docker, a missing
+Dockerfile). Run against `docker/Dockerfile.bend` it reproduces the by-hand result: two
+builds, one layer list, 249,715,124 bytes.
+
+---
+
 ## 2026-12-07 - The `bend` image has a measured, identical layer list
 
 **Decided:** `docker/Dockerfile.bend` gets the shape the suite image took: the archive is

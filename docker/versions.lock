@@ -23,8 +23,10 @@ bend:
     bun: "1.4.5"
   # Two --no-cache builds (2026-12-07) of docker/Dockerfile.bend gave the same layers and
   # 249,715,124 bytes: the archive is bind-mounted, and the mtime rewrite is in the same
-  # RUN as the extraction (docs/offline-builds.md).
-  image_reproducible: "yes, measured 2026-12-07: 60622903..., 8e42c239..., db7a96bb..., 5f70bf18... (empty), 249,715,124 bytes from two --no-cache builds"
+  # RUN as the extraction (docs/offline-builds.md). `make reproduce-images` repeats the
+  # comparison; the list below is what it should print as identical.
+  image_reproducible: "yes, two --no-cache builds agree"
+  layers: "60622903..., 8e42c239..., db7a96bb..., 5f70bf18... (empty); 249,715,124 bytes"
   # Recorded, not used in this phase (see Appendix K, R-05).
   verdict_available: false
   verdict_evidence: "measured 2026-11-23: `bend <file> --verdict` exits 3 with 'the kernel did not build (lean: Executable not found in $PATH); --verdict needs Lean v4.34.0'. The flag exists; the toolchain does not, in this image or the pinned image. See docs/research/2026-11-23-checker-canary.md."
