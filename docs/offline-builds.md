@@ -222,8 +222,10 @@ Then the suite image itself was built twice, and the comparison this note had le
 read: two `--no-cache` builds of the mounted shape gave the same five layers —
 `sha256:60622903...` and `sha256:ddb4aa62...` (the base's two), `sha256:18fa5ec1...`,
 `sha256:aca937f8...` and the empty diff `sha256:5f70bf18...` — at 3,894,190,659 and
-3,894,190,649 bytes, with `yosys 0.71+59`, `verilator 5.055` and the archive marker inside
-both. The image ids still differ, because the id covers the config and the config carries
+3,894,190,649 bytes over the 2026-11-24 base, with `yosys 0.71+59`, `verilator 5.055` and
+the archive marker inside both. That base was rebuilt on 2026-12-07 and its apt layer moved,
+so this list was re-measured over a fresh base and now sits under `superseded`; the list the
+check compares against is the fresh-base one, described below. The image ids still differ, because the id covers the config and the config carries
 the build time; the layer list is what a rebuild can promise. Both exports finished (553.0 s
 and 601.5 s) where four attempts at the 7.2 GB shape stalled, so the size limit is now
 measured from both sides instead of inferred from a 516 MB base and a 116 MB probe. A report
@@ -258,7 +260,8 @@ still match the list that was measured before? Two builds agreeing only says the
 is deterministic today, and a change that quietly re-baselined itself would pass that. The
 record is keyed by Dockerfile and holds `layers` (the pass condition) and `size`, which is
 printed but not compared because it covers the config, which carries the build time — the
-suite's two builds were 3,894,190,659 and 3,894,190,649 bytes with identical layers.
+suite's two builds over the 2026-11-24 base were 3,894,190,659 and 3,894,190,649 bytes with
+identical layers, and over a fresh base both were 3,873,853,706.
 `--write-baseline` writes a new record, and only after the two builds agree. The suite's
 five layers and the seven the `COPY` shape produced (under `superseded`) are in the same
 file.
@@ -273,7 +276,8 @@ list reads as the image's, and not compared. The layers after them are the recor
 condition.
 
 That second layer list is also the one place the size question was answered. The suite's
-`Size` fell from 7,254,825,958 to 3,894,190,659 bytes when the archive stopped being copied,
+`Size` fell from 7,254,825,958 to 3,873,853,706 bytes when the archive stopped being
+copied (3,894,190,659 over the 2026-11-24 base, so the base moves this figure too),
 and only the archive's 754,324,403 are attributable by name. `docker image inspect`'s `.Size`
 is not the sum of the layers `docker history` reports — the stored 2026-11-24 image reads
 5,351,124,644 while its sixteen history entries sum to 3,739,721,790 — so the rest cannot be

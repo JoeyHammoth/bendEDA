@@ -60,11 +60,15 @@ oss-cad-suite:
   # bind mount and the extraction-plus-rewrite RUN are what removed the difference.
   # The exports finished at that size (553.0s and 601.5s), where four attempts at the 7.2 GB
   # shape stalled; a 516 MB export takes 105.9s and a 116 MB probe 3.6s.
-  # The five layers - 60622903..., ddb4aa62... (the base's two), 18fa5ec1..., aca937f8...,
-  # 5f70bf18... (empty) - are recorded in docker/layers.lock, and so is the seven-layer shape
+  # That five-layer list sits under `superseded` in docker/layers.lock, not as the record: its
+  # second layer is that base's apt layer, and the base rebuilt on 2026-12-07 moved it
+  # (ddb4aa62... at 516,039,631 bytes became 614f4a96... at 518,084,029) and moved the
+  # extraction layer under it. The record is the list re-measured over a fresh base -
+  # 60622903..., 614f4a96..., b2843921..., aca937f8..., 5f70bf18... (empty) - with
+  # `base_layers: 2`, so the base's two are recorded and not compared. The seven-layer shape
   # the COPY version produced (its first two are the base's; its last is the empty diff, and
-  # it came with config e2c3987c...), under `superseded`: a baseline deleted once it is beaten
-  # cannot show what changed.
+  # it came with config e2c3987c...) is kept under `superseded` too: a baseline deleted once it
+  # is beaten cannot show what changed.
   # A report ties two suite builds by the archive digest: the id still differs between builds
   # because it covers the config, and the config carries the creation time.
   reproducible: "yes, measured 2026-12-07: two --no-cache builds gave identical layer lists (docker/layers.lock)"
