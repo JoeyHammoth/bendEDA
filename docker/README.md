@@ -97,7 +97,10 @@ docker build -f docker/Dockerfile.oss-cad      -t bendeda/oss-cad:2026-11-20 .
 `make reproduce-images` builds `docker/Dockerfile.bend` twice with `--no-cache`, compares the
 two layer lists (`tools/check_image_reproducible.py`), and then compares the result against
 `docker/layers.lock` - one record per Dockerfile, which the same tool writes with
-`--write-baseline` when a Dockerfile change is meant to move the list.
+`--write-baseline` when a Dockerfile change is meant to move the list. The `oss-cad-image`
+job checks the suite image it has just built the same way, with `--image`: that record says
+`base_layers: 2`, because the first two layers are the toolchain base's and the base is
+rebuilt from Debian's archive on every run.
 
 ## Rules
 

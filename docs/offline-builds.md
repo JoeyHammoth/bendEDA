@@ -262,3 +262,20 @@ suite's two builds were 3,894,190,659 and 3,894,190,649 bytes with identical lay
 `--write-baseline` writes a new record, and only after the two builds agree. The suite's
 five layers and the seven the `COPY` shape produced (under `superseded`) are in the same
 file.
+
+`--image NAME` asks the same baseline question about an image that already exists, without
+building anything, which is what CI does with the suite image it has just built. That image's
+record says `"base_layers": 2`: the first two layers are the toolchain base's, and a base
+rebuilt from Debian's archive has a different apt layer as soon as the archive's package
+versions move (a fresh base on 2026-12-07 gave `sha256:614f4a96...` and 518,084,029 bytes
+where an earlier one gave `sha256:ddb4aa62...` and 516,039,631). They are recorded, so the
+list reads as the image's, and not compared. The layers after them are the record's pass
+condition.
+
+That second layer list is also the one place the size question was answered. The suite's
+`Size` fell from 7,254,825,958 to 3,894,190,659 bytes when the archive stopped being copied,
+and only the archive's 754,324,403 are attributable by name. `docker image inspect`'s `.Size`
+is not the sum of the layers `docker history` reports — the stored 2026-11-24 image reads
+5,351,124,644 while its sixteen history entries sum to 3,739,721,790 — so the rest cannot be
+split into layer-sized parts from the digests that survive the image, and it stays
+unattributed rather than explained.

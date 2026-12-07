@@ -38,10 +38,23 @@ the size covers the config, which carries the build time. `size` is recorded and
 for a reader, not used as a pass condition. A key other than `images` (this repository
 keeps a superseded shape under `superseded`) is left untouched.
 
+An entry may say `"base_layers": N`, which means the first N layers belong to the `FROM`
+image and are not this Dockerfile's to promise. They are still recorded, so the list reads
+as the image's; only the layers after them are compared. The suite image needs this: its
+base is rebuilt from Debian's archive, whose package versions move, so the apt layer is a
+different digest a week later while the layers this Dockerfile writes do not move. The
+count comes from the entry unless `--base-layers` overrides it, and a count longer than
+the record is unmeasurable rather than a pass.
+
+`--image NAME` asks the other question this file exists for: does an image that already
+exists match the record? It inspects one image and compares it, without building anything,
+which is how CI checks the suite image it has just built. It needs `--baseline`, and it
+cannot write one: a record is written only when two builds agree.
+
 Exit codes: 0 identical, and the record matches when one is named; 1 the two builds differ
 or the result no longer matches the record; 3 the comparison could not be made (no Docker,
-no Dockerfile, a build that failed, or no record for this Dockerfile) — a check that could
-not run is not a pass.
+no Dockerfile, an image that cannot be inspected, a build that failed, or no record for
+this Dockerfile) — a check that could not run is not a pass.
 
 `BENDEDA_DOCKER` overrides the command (`"python fake-docker.py"`), which is how the
 tests drive it without a daemon. The images it leaves behind are tagged `<tag>:a` and
@@ -158,19 +171,39 @@ def recorded(baseline: dict, key: str) -> list[str] | None:
     return list(value)
 
 
-def report_difference(first: list[str], second: list[str], left: str, right: str) -> None:
+def base_layers_of(baseline: dict, key: str) -> int | None:
+    """How many recorded layers the `FROM` image contributes; 0 when the entry omits it.
+
+    None means the entry says something that is not a whole, non-negative number, which is
+a record this tool cannot read rather than a count of zero.
+    """
+    images = baseline.get("images")
+    entry = images.get(key) if isinstance(images, dict) else None
+    value = entry.get("base_layers", 0) if isinstance(entry, dict) else 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def report_difference(
+    first: list[str], second: list[str], left: str, right: str, offset: int = 0
+) -> None:
     """Print which layers two lists disagree on, without printing all the ones they share."""
     for index in range(max(len(first), len(second))):
         a = first[index] if index < len(first) else "(absent)"
         b = second[index] if index < len(second) else "(absent)"
-        print(f"  layer {index + 1}: {'same' if a == b else 'DIFFERS'}", file=sys.stderr)
+        print(f"  layer {index + 1 + offset}: {'same' if a == b else 'DIFFERS'}", file=sys.stderr)
         if a != b:
             print(f"    {left}: {a}", file=sys.stderr)
             print(f"    {right}: {b}", file=sys.stderr)
 
 
 def check_baseline(
-    path: Path, key: str, measured: list[str], built_size: int | None
+    path: Path,
+    key: str,
+    measured: list[str],
+    built_size: int | None,
+    base_layers: int | None = None,
 ) -> int:
     baseline = load_baseline(path)
     if baseline is None:
@@ -182,9 +215,20 @@ def check_baseline(
             file=sys.stderr,
         )
         return EXIT_UNMEASURABLE
-    if expected != measured:
+    skip = base_layers_of(baseline, key) if base_layers is None else base_layers
+    if skip is None:
+        print(f"{path}: {key} has a `base_layers` that is not a whole number", file=sys.stderr)
+        return EXIT_UNMEASURABLE
+    if skip > min(len(expected), len(measured)):
+        print(
+            f"{path}: {key} says the first {skip} layer(s) are the base image's, but the "
+            f"record has {len(expected)} and this build {len(measured)}",
+            file=sys.stderr,
+        )
+        return EXIT_UNMEASURABLE
+    if expected[skip:] != measured[skip:]:
         print(f"{path}: {key} no longer matches its record", file=sys.stderr)
-        report_difference(expected, measured, "recorded", "measured")
+        report_difference(expected[skip:], measured[skip:], "recorded", "measured", skip)
         print(
             "Either the Dockerfile changed on purpose — record the new list with "
             "--write-baseline and say why — or a step that writes a file stopped "
@@ -197,12 +241,21 @@ def check_baseline(
     note = f", recorded {was:,} bytes" if was is not None else ""
     if built_size is not None and was is not None and built_size != was:
         note += f" (this build: {built_size:,}; size is not compared)"
-    print(f"baseline: {len(expected)} layer(s) match {path} under {key}{note}")
+    scope = (
+        f"{len(expected) - skip} layer(s) after the base image's {skip}"
+        if skip
+        else f"{len(expected)} layer(s)"
+    )
+    print(f"baseline: {scope} match {path} under {key}{note}")
     return EXIT_IDENTICAL
 
 
 def write_baseline(
-    path: Path, key: str, measured: list[str], built_size: int | None
+    path: Path,
+    key: str,
+    measured: list[str],
+    built_size: int | None,
+    base_layers: int | None = None,
 ) -> int:
     baseline = load_baseline(path)
     if baseline is None:
@@ -212,6 +265,12 @@ def write_baseline(
         print(f"{path}: `images` is not an object", file=sys.stderr)
         return EXIT_UNMEASURABLE
     entry: dict[str, object] = {"layers": measured}
+    # A caller that does not restate the count keeps the one the entry already had, so
+    # rewriting a record does not quietly drop the reason its first layers are exempt.
+    kept = base_layers_of(baseline, key) or 0
+    count = kept if base_layers is None else base_layers
+    if count:
+        entry["base_layers"] = count
     if built_size is not None:
         entry["size"] = built_size
     entry["measured"] = datetime.date.today().isoformat()
@@ -266,6 +325,18 @@ def main(argv: list[str] | None = None) -> int:
         help="the build's network mode (default: none, the offline build's claim)",
     )
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="per build, seconds")
+    parser.add_argument(
+        "--image",
+        metavar="NAME",
+        help="inspect this image instead of building; needs --baseline",
+    )
+    parser.add_argument(
+        "--base-layers",
+        type=int,
+        default=None,
+        metavar="N",
+        help="how many leading layers the FROM image contributes (default: the record's count)",
+    )
     action = parser.add_mutually_exclusive_group()
     action.add_argument(
         "--baseline",
@@ -284,6 +355,34 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dockerfile.exists():
         print(f"no such Dockerfile: {args.dockerfile}", file=sys.stderr)
         return EXIT_UNMEASURABLE
+
+    if args.base_layers is not None and args.base_layers < 0:
+        print("--base-layers must be zero or more", file=sys.stderr)
+        return EXIT_UNMEASURABLE
+
+    key = key_for(args.dockerfile)
+
+    if args.image is not None:
+        if args.write_baseline is not None:
+            print(
+                "--image inspects one image; a baseline is written only when two builds agree",
+                file=sys.stderr,
+            )
+            return EXIT_UNMEASURABLE
+        if args.baseline is None:
+            print(
+                "--image compares one image and needs a record to compare it with: "
+                "pass --baseline",
+                file=sys.stderr,
+            )
+            return EXIT_UNMEASURABLE
+        found = layers(args.image, args.timeout)
+        if found is None:
+            return EXIT_UNMEASURABLE
+        print(f"{args.image}: {len(found)} layer(s)", flush=True)
+        return check_baseline(
+            args.baseline, key, found, size(args.image, args.timeout), args.base_layers
+        )
 
     measured: list[list[str]] = []
     for suffix in ("a", "b"):
@@ -311,11 +410,12 @@ def main(argv: list[str] | None = None) -> int:
     shown = f"{built_size:,}" if built_size is not None else "unknown"
     print(f"identical: every layer digest matches ({shown} bytes)")
 
-    key = key_for(args.dockerfile)
     if args.write_baseline is not None:
-        return write_baseline(args.write_baseline, key, first, built_size)
+        return write_baseline(
+            args.write_baseline, key, first, built_size, args.base_layers
+        )
     if args.baseline is not None:
-        return check_baseline(args.baseline, key, first, built_size)
+        return check_baseline(args.baseline, key, first, built_size, args.base_layers)
     return EXIT_IDENTICAL
 
 

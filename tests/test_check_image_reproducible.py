@@ -35,6 +35,9 @@ if args[:1] == ["build"]:
         sys.exit(1)
     sys.exit(0)
 if args[:2] == ["image", "inspect"]:
+    if os.environ.get("FAKE_INSPECT_FAILS"):
+        print("Error response from daemon: No such image", file=sys.stderr)
+        sys.exit(1)
     if "{{.Size}}" in args:
         print(os.environ.get("FAKE_SIZE", "100"))
         sys.exit(0)
@@ -62,7 +65,12 @@ class TestImageReproducible(unittest.TestCase):
         self._tmp.cleanup()
 
     def check(
-        self, layers: list[list[str]], *extra: str, fails: bool = False, docker: str | None = None
+        self,
+        layers: list[list[str]],
+        *extra: str,
+        fails: bool = False,
+        inspect_fails: bool = False,
+        docker: str | None = None,
     ) -> tuple[int, str, str]:
         env = {
             "BENDEDA_DOCKER": docker or f"{sys.executable} {self.fake}",
@@ -71,6 +79,8 @@ class TestImageReproducible(unittest.TestCase):
         }
         if fails:
             env["FAKE_BUILD_FAILS"] = "1"
+        if inspect_fails:
+            env["FAKE_INSPECT_FAILS"] = "1"
         argv = [str(self.dockerfile), "--context", str(self.root), *extra]
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(
@@ -121,9 +131,13 @@ class TestImageReproducible(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("no such Dockerfile", err.getvalue())
 
-    def baseline_file(self, layers: list[str], size: int = 100) -> Path:
+    def baseline_file(
+        self, layers: list[str], size: int = 100, base_layers: int | None = None
+    ) -> Path:
         path = self.root / "layers.lock"
-        record = {"layers": layers, "size": size, "measured": "2026-12-07"}
+        record: dict[str, object] = {"layers": layers, "size": size, "measured": "2026-12-07"}
+        if base_layers is not None:
+            record["base_layers"] = base_layers
         path.write_text(
             json.dumps({"images": {key_for(self.dockerfile): record}}), encoding="utf-8"
         )
@@ -186,6 +200,94 @@ class TestImageReproducible(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("different layer lists", err)
         self.assertFalse(path.exists())
+
+    def test_a_record_can_exempt_the_base_images_layers(self) -> None:
+        # The base is rebuilt from a moving archive, so its layer is a different digest a
+        # week later while the layers this Dockerfile writes do not move.
+        path = self.baseline_file([FIRST, SECOND, EMPTY], base_layers=2)
+        code, out, err = self.check([[FIRST, OTHER, EMPTY], [FIRST, OTHER, EMPTY]], "--baseline", str(path))
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("baseline: 1 layer(s) after the base image's 2 match", out)
+
+    def test_a_layer_after_the_base_is_named_by_its_real_index(self) -> None:
+        path = self.baseline_file([FIRST, SECOND, EMPTY], base_layers=2)
+        code, _, err = self.check([[FIRST, SECOND, OTHER], [FIRST, SECOND, OTHER]], "--baseline", str(path))
+        self.assertEqual(code, 1)
+        self.assertIn("layer 3: DIFFERS", err)
+        self.assertNotIn("layer 1:", err)
+
+    def test_a_base_layer_count_past_the_record_is_not_a_pass(self) -> None:
+        path = self.baseline_file([FIRST, EMPTY], base_layers=4)
+        code, _, err = self.check([[FIRST, EMPTY], [FIRST, EMPTY]], "--baseline", str(path))
+        self.assertEqual(code, 3)
+        self.assertIn("says the first 4 layer(s) are the base image's", err)
+
+    def test_a_base_layer_count_that_is_not_a_number_is_not_a_pass(self) -> None:
+        path = self.root / "layers.lock"
+        path.write_text(
+            json.dumps(
+                {
+                    "images": {
+                        key_for(self.dockerfile): {"layers": [FIRST, EMPTY], "base_layers": "two"}
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, _, err = self.check([[FIRST, EMPTY], [FIRST, EMPTY]], "--baseline", str(path))
+        self.assertEqual(code, 3)
+        self.assertIn("not a whole number", err)
+
+    def test_an_existing_image_is_compared_without_building(self) -> None:
+        path = self.baseline_file([FIRST, EMPTY], base_layers=1)
+        code, out, err = self.check(
+            [[FIRST, EMPTY]], "--image", "some/image:tag", "--baseline", str(path)
+        )
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("some/image:tag: 2 layer(s)", out)
+        self.assertIn("1 layer(s) after the base image's 1 match", out)
+        self.assertNotIn("building", out)
+
+    def test_an_existing_image_without_a_record_is_not_a_pass(self) -> None:
+        code, _, err = self.check([[FIRST, EMPTY]], "--image", "some/image:tag")
+        self.assertEqual(code, 3)
+        self.assertIn("needs a record", err)
+
+    def test_an_image_that_cannot_be_inspected_is_not_a_pass(self) -> None:
+        path = self.baseline_file([FIRST, EMPTY])
+        code, _, err = self.check(
+            [[FIRST, EMPTY]], "--image", "some/gone:tag", "--baseline", str(path), inspect_fails=True
+        )
+        self.assertEqual(code, 3)
+        self.assertIn("docker image inspect failed", err)
+        self.assertIn("No such image", err)
+
+    def test_an_existing_image_cannot_write_a_baseline(self) -> None:
+        path = self.root / "layers.lock"
+        code, _, err = self.check(
+            [[FIRST, EMPTY]], "--image", "some/image:tag", "--write-baseline", str(path)
+        )
+        self.assertEqual(code, 3)
+        self.assertIn("only when two builds agree", err)
+        self.assertFalse(path.exists())
+
+    def test_writing_a_baseline_keeps_the_base_layer_count(self) -> None:
+        path = self.root / "layers.lock"
+        code, _, err = self.check(
+            [[FIRST, SECOND, EMPTY], [FIRST, SECOND, EMPTY]],
+            "--write-baseline",
+            str(path),
+            "--base-layers",
+            "2",
+        )
+        self.assertEqual(code, 0, msg=err)
+        saved = json.loads(path.read_text(encoding="utf-8"))["images"][key_for(self.dockerfile)]
+        self.assertEqual(saved["base_layers"], 2)
+        # Rewriting the entry without restating the count must not drop it.
+        code, _, err = self.check([[FIRST, SECOND, EMPTY], [FIRST, SECOND, EMPTY]], "--write-baseline", str(path))
+        self.assertEqual(code, 0, msg=err)
+        saved = json.loads(path.read_text(encoding="utf-8"))["images"][key_for(self.dockerfile)]
+        self.assertEqual(saved["base_layers"], 2)
 
     def test_a_baseline_keeps_the_records_it_was_not_asked_about(self) -> None:
         path = self.root / "layers.lock"

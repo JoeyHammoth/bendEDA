@@ -4,6 +4,48 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - The suite image is checked in CI, against a base it does not own
+
+**Decided:** the suite image is compared with `docker/layers.lock` in the job that builds
+it. `tools/check_image_reproducible.py` grew `--image NAME`, which inspects an image that
+already exists instead of building a second one, and an entry may carry `"base_layers": N`,
+which says the first N layers belong to the `FROM` image and are not this Dockerfile's to
+promise. The suite's entry records `base_layers: 2`, and its layer list was measured again
+over a *fresh* toolchain base instead of the 2026-11-24 one.
+
+**Why:** the check worked but ran only where someone could build twice by hand, and the
+follow-up that would put it in CI could not be done as it was written. The base is rebuilt
+from Debian's archive in every run, and its apt layer moves when that archive's package
+versions do: `sha256:ddb4aa62...` at 516,039,631 bytes when the record was taken,
+`sha256:614f4a96...` at 518,084,029 bytes when this was measured — the same Dockerfile,
+rebuilt hours apart. A full-list comparison would have failed for a reason that is not the
+suite's Dockerfile. The extraction layer was a second and more interesting reason: the
+record's `sha256:18fa5ec1...` does not come back over a fresh base, which gives
+`sha256:b2843921...`. That is not noise. `find / -xdev -newermt @1795132800` counts 1,816
+paths newer than the epoch in the 2026-11-24 base and 345 in this one, all but one of them
+directories, and the suite's normalisation pass touches whatever it finds — so roughly
+1,470 base entries were copied into the old extraction layer. The old list described an
+image built over a base the repository can no longer produce.
+
+**Cost:** the check is one `docker image inspect` after a build CI already made, so it costs
+seconds; but it is a record of a build over a base built that day, and a Debian change that
+alters the *set* of directories in the base adds entries to the extraction layer and turns
+the check red without the Dockerfile having changed. The remedy is to read the difference
+and re-record, not to widen the exemption — `base_layers` stays at 2 because the layers it
+skips are the ones the base owns. `--image` cannot write a record: a record is written only
+when two builds agree.
+
+**Evidence:** the base was built by the job's own commands — `sha256:ac2a1fc7...`, layers
+`60622903...` and `614f4a96...`, 518,084,029 bytes — and two `--no-cache` suite builds over
+it gave one list at 3,873,853,706 bytes in both: `60622903...`, `614f4a96...`,
+`b2843921...`, `aca937f8...`, `5f70bf18...`, which is what `docker/layers.lock` now records.
+`--image ... --baseline docker/layers.lock` exited 0 against each of the two builds.
+`tests.test_check_image_reproducible` covers the exemption, the absolute layer index in a
+difference below the base, a count past the record, a non-numeric count, and `--image`
+comparing without building, failing on a missing image and refusing to write.
+
+---
+
 ## 2026-12-07 - The recorded layer lists are one file the check can fail on
 
 **Decided:** the layer lists measured earlier are recorded in `docker/layers.lock`, one record

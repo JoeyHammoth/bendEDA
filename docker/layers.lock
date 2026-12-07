@@ -1,5 +1,5 @@
 {
-  "note": "Layer lists measured on 2026-12-07, one record per Dockerfile, compared by `python tools/check_image_reproducible.py --baseline docker/layers.lock` and written by --write-baseline. Only `layers` is a pass condition: `size` covers the config, which carries the build time, so two builds of one layer list can differ in it by a few bytes. `superseded` is history the check does not read - the shape a Dockerfile had before a change, kept because a baseline deleted once it is beaten cannot show what changed.",
+  "note": "Layer lists measured on 2026-12-07, one record per Dockerfile, compared by `python tools/check_image_reproducible.py --baseline docker/layers.lock`; each entry comes from a pair of --no-cache builds that agreed, which is what --write-baseline writes and what a hand-recorded entry must also be. Only `layers` is a pass condition: `size` covers the config, which carries the build time, so two builds of one layer list can differ in it by a few bytes. `base_layers` says how many leading layers the FROM image contributes; they are recorded but not compared, because a base rebuilt from Debian's archive moves when apt's package versions move (a fresh base on 2026-12-07 gave sha256:614f4a96... where this record's second layer is sha256:ddb4aa62...). `superseded` is history the check does not read - the shape a Dockerfile had before a change, kept because a baseline deleted once it is beaten cannot show what changed.",
   "images": {
     "docker/Dockerfile.bend": {
       "layers": [
@@ -14,16 +14,30 @@
     "docker/Dockerfile.oss-cad": {
       "layers": [
         "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
+        "sha256:614f4a96eafb51b66a32872c5ac38fe4886ad5ebcedad470a00412415e30b7c2",
+        "sha256:b2843921b0cabe7019556c26d06f1d190d6c015c2da92f80c142a59bec6c790a",
+        "sha256:aca937f8bee40cc1d28a2853349f86c8c5f62bac2fd555dbb7bf4fa048be3a5f",
+        "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      ],
+      "base_layers": 2,
+      "size": 3873853706,
+      "measured": "2026-12-07"
+    }
+  },
+  "superseded": {
+    "docker/Dockerfile.oss-cad, over the 2026-11-24 base": {
+      "layers": [
+        "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
         "sha256:ddb4aa6218f37371f9999bebca963e7313cd6ff8d6bad6665e37a335696de939",
         "sha256:18fa5ec17bebbf55fd0989873c42d0b16a12a8a65d64cca9c070d5c85a5008c8",
         "sha256:aca937f8bee40cc1d28a2853349f86c8c5f62bac2fd555dbb7bf4fa048be3a5f",
         "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
       ],
+      "base_layers": 2,
       "size": 3894190659,
-      "measured": "2026-12-07"
-    }
-  },
-  "superseded": {
+      "measured": "2026-12-07",
+      "note": "Two builds over the base built on 2026-11-24, which had 1,816 paths newer than SOURCE_DATE_EPOCH; the suite's normalisation pass copied about 1,470 of them into layer 3 (18fa5ec1...). Rebuilt over a base made by the same Dockerfile today the extraction layer is b2843921..., so this list describes a base the repository can no longer produce. Kept as the before-picture."
+    },
     "docker/Dockerfile.oss-cad, COPY of the archive": {
       "layers": [
         "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
