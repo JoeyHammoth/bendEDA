@@ -41,6 +41,33 @@ gave `sha256:32c1c1b8...`, `sha256:cebb6c47...` and `sha256:45f9da10...`; `diff 
 
 ---
 
+## 2026-12-07 - The suite image's layer list was read, and it matches
+
+**Decided:** the comparison this line of work kept deferring was run on the suite image
+itself. Two `--no-cache --network=none` builds of the mounted `docker/Dockerfile.oss-cad`
+gave the same five layers — `60622903...` and `ddb4aa62...` (the base's), `18fa5ec1...`,
+`aca937f8...`, `5f70bf18...` (empty) — at 3,894,190,659 and 3,894,190,649 bytes, with
+`yosys 0.71+59`, `verilator 5.055` and the archive marker inside both.
+
+**Why:** the earlier entries said the fix was measured only at 36 MB, because exporting a
+7.2 GB image stalled four times. Removing the copy took the image to 3.89 GB, and at that
+size the export works: 553.0 s and 601.5 s. The "still owed" clause had therefore expired,
+and leaving it in the lock would now claim less than the evidence supports — the same kind
+of error as claiming more.
+
+**Cost:** the layer digests are in `docker/versions.lock` under `oss-cad-suite.layers`, so a
+Dockerfile change shows as a different list instead of a silent rebuild, and they have to be
+updated with it. The image id still differs between builds (it covers the config, which
+carries the creation time), so a report keeps tying runs by the archive digest. The old
+shape's seven layers stay recorded as `first_build_layers`, since a baseline that is deleted
+once it is beaten cannot show what changed.
+
+**Evidence:** `.bend-cache/mountcheck/` and `.bend-cache/mountcheck-b/` on the development
+host (Docker 29.9.3), 2026-12-07; the images are `bendeda/oss-cad:mount-check` and
+`:mount-check-b` in the local store.
+
+---
+
 ## 2026-12-07 - "Reproducible" now has a command, not only a paragraph
 
 **Decided:** `tools/check_image_reproducible.py` builds a Dockerfile twice with

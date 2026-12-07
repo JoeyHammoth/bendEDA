@@ -51,21 +51,21 @@ oss-cad-suite:
     # (0a8a9cf5..., d98e8ecc...).
     reproducible: "debian:bookworm-slim pinned by digest, SOURCE_DATE_EPOCH=1795132800; apt logs and /var/cache/ldconfig/aux-cache removed, every newer mtime rewritten to the epoch, and the build fails if one is left"
   offline_build: "2026-11-24: suite image sha256:41aa23592e969ab600b62be84b296259f9ccc2b4d2ce913826befdb3b0465f73 built with --network=none in 232.3s from the staged 754,324,403-byte archive; yosys 0.71+59, verilator 5.055 and iverilog 14.0 answer; tests.test_vector_path ran its Verilator DUT (27 tests, OK, 114.9s)"
-  # The suite image can have an identical layer list as of 2026-12-07, argued from a 36 MB
-  # probe rather than measured on the suite. A layer's tar carries the mtimes its files had
-  # when that step finished, so the COPY of the archive was a layer no later step could
-  # normalise. It is now a read-only bind mount, and the extraction, the tool checks and the
-  # mtime rewrite share one RUN; two builds of that shape over the Bend archive gave
-  # identical layers (60622903..., 8e42c239..., e2297f0b...) and 249,703,542 bytes against
-  # 322,024,812 for the copying shape. Still owed is the suite's own second layer list: one
-  # build produced 7 layers, config e2c3987c..., 7,254,825,958 bytes unpacked, and the
-  # export of a second 7.2 GB image stalled four times on this host (a 516 MB export takes
-  # 105.9s, a 116 MB probe 3.6s, so the limit follows size).
-  # One build's seven layer diff_ids, in order, for whatever the next build compares
-  # against. The first two are the base's; the last is the empty diff.
-  first_build_layers: "2026-12-07, the Dockerfile before the mount: 60622903..., ddb4aa62... (the base's two), 0959f2fd..., b8222f3a..., 9989e108..., 04d816ed..., 5f70bf18... (empty); config e2c3987c..., 7,254,825,958 bytes"
-  # A report ties two suite builds by the archive digest, not by a layer comparison.
-  reproducible: "the COPY layer that could never match is gone (2026-12-07); the suite's own two-build comparison is still owed - see docs/offline-builds.md"
+  # Measured on the suite image itself, 2026-12-07: two --no-cache builds of the mounted
+  # shape gave the same five layers - 60622903... and ddb4aa62... (the base's two),
+  # 18fa5ec1..., aca937f8..., and 5f70bf18... (the empty diff) - at 3,894,190,659 and
+  # 3,894,190,649 bytes. A layer's tar carries the mtimes its files had when that step
+  # finished, so the old COPY of the archive was a layer no later step could normalise; the
+  # bind mount and the extraction-plus-rewrite RUN are what removed the difference.
+  # The exports finished at that size (553.0s and 601.5s), where four attempts at the 7.2 GB
+  # shape stalled; a 516 MB export takes 105.9s and a 116 MB probe 3.6s.
+  layers: "60622903..., ddb4aa62... (the base's two), 18fa5ec1..., aca937f8..., 5f70bf18... (empty); 3,894,190,659 bytes"
+  # The seven layers the Dockerfile before the mount produced, kept as the baseline it was
+  # recorded to be. Its first two are the base's; its last is the empty diff.
+  first_build_layers: "2026-12-07: 60622903..., ddb4aa62..., 0959f2fd..., b8222f3a..., 9989e108..., 04d816ed..., 5f70bf18... (empty); config e2c3987c..., 7,254,825,958 bytes"
+  # A report ties two suite builds by the archive digest: the id still differs between builds
+  # because it covers the config, and the config carries the creation time.
+  reproducible: "yes, measured 2026-12-07: two --no-cache builds gave identical layer lists (see `layers`)"
 
 node:
   required: ">=20"

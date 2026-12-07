@@ -218,14 +218,19 @@ from the walk — an unpruned one fails with `touch: setting times of '/archives
 file system`, which is how that was found. Mounting also removes the 754 MB that the old
 `rm -rf /opt/archives` only hid behind a whiteout.
 
-What is measured is that shape at 36 MB and, above, the toolchain base. The suite image's
-own two-build comparison is still unmeasured: its extract layer is 6.5 GB and the export
-of a 7.2 GB image is what this host stalls on. The honest claim is narrower than the one
-this paragraph made before — the layer that could never match is gone and the pattern that
-replaces it is measured, not that a second suite layer list was read. A report still ties
-two runs by the archive digest, not by a layer comparison. `docker/Dockerfile.bend` was
-given the same shape separately, and its layer list is measured (see the Bend section
-above).
+Then the suite image itself was built twice, and the comparison this note had left owed was
+read: two `--no-cache` builds of the mounted shape gave the same five layers —
+`sha256:60622903...` and `sha256:ddb4aa62...` (the base's two), `sha256:18fa5ec1...`,
+`sha256:aca937f8...` and the empty diff `sha256:5f70bf18...` — at 3,894,190,659 and
+3,894,190,649 bytes, with `yosys 0.71+59`, `verilator 5.055` and the archive marker inside
+both. The image ids still differ, because the id covers the config and the config carries
+the build time; the layer list is what a rebuild can promise. Both exports finished (553.0 s
+and 601.5 s) where four attempts at the 7.2 GB shape stalled, so the size limit is now
+measured from both sides instead of inferred from a 516 MB base and a 116 MB probe. A report
+still ties two runs by the archive digest, since the id does not survive a rebuild.
+
+`docker/Dockerfile.bend` was given the same shape separately, and its layer list is measured
+the same way (see the Bend section above).
 
 The lock pins the archive, and the digest check enforces that; the Dockerfile pins the
 Debian input and the build clock. Publishing either image is still gated on criterion
