@@ -375,14 +375,19 @@ same 518,079,933-byte size. Their ids still differ (`0a8a9cf5...`, `d98e8ecc...`
 because the id covers the build's creation time; `docs/offline-builds.md` records the
 measurement and the one file that used to differ inside the layer.
 
-The suite image's own layer was attempted and not obtained. One `--no-cache` build
-produced seven layers (suite layer `sha256:ddb4aa62...`, config `sha256:e2c3987c...`,
-7,254,825,958 bytes); a second build's steps completed, but Docker Desktop on Windows
-stalls exporting a second 7.2 GB image to the image store at `exporting layers` with
-the builder idle, three times, including after a daemon restart. A 116 MB probe image
-exported in 3.6 s, so the limit is the size of the export. The cross-build tie a report
-cites is therefore the archive digest, which is a property of the inputs, and not a
-layer comparison that was never run to completion.
+The suite image's own layer is neither measured nor reproducible as the Dockerfile is
+written. One `--no-cache` build produced seven layers (suite layer `sha256:ddb4aa62...`,
+config `sha256:e2c3987c...`, 7,254,825,958 bytes); four later attempts to export a second
+7.2 GB image stall at `exporting layers` with the builder idle, the last of them to an
+OCI layout rather than to the image store, so the store is not the cause. A cheaper
+experiment answers the layer question without that export: two builds of a Dockerfile
+whose only step is `COPY docker/archives/` differ at that layer
+(`sha256:32c1c1b8...`/`sha256:45f9da10...`), and the two tars differ only in the mtimes of
+the directories Docker creates. The archive's `COPY` is therefore a layer no normalisation
+reaches, and the suite image cannot have one layer list until it moves to a
+`RUN --mount=type=bind` (recorded, not done, in `docs/offline-builds.md`). The cross-build
+tie a report cites is the archive digest, which is a property of the inputs, and not a
+layer comparison that cannot be run to completion here.
 
 ### Reproducing the 10,000-trace mutant control
 

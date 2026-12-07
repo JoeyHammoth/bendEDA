@@ -32,6 +32,12 @@ docker build -f docker/Dockerfile.oss-cad-base -t bendeda/oss-cad-base:2026-11-2
 docker build --network=none -f docker/Dockerfile.oss-cad -t bendeda/oss-cad:2026-11-20 .
 ```
 
+A staged file's mtime survives into the layer that copies it, and so do the timestamps
+the engine gives the directories it creates — which is why the suite image's `COPY` step
+is the one part of it that cannot be made reproducible as written (`docs/offline-builds.md`).
+That is a property of the Dockerfile, not of what you stage, so do not try to pin the
+file's mtime as a workaround.
+
 `docs/offline-builds.md` explains why this replaced the internal-network mirror: the
 Dockerfile can fetch from a mirror, but BuildKit cannot be attached to a custom
 network, so a `--network=<mirror-net>` build is not possible.

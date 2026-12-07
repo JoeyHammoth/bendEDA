@@ -4,6 +4,39 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - The export stall is not the image store, and the suite layer cannot match
+
+**Decided:** the follow-up that was going to settle the suite image's layer list — build
+it twice with `--output type=oci,dest=…,tar=false`, which writes blobs instead of loading
+the image — was run and did not settle it: the export stalls at the same place at 7.2 GB,
+with the builder at 0.01 % CPU and nothing written. A 516 MB export finishes in 105.9 s
+and a 116 MB probe in 3.6 s, so the limit tracks the image's size, not the destination.
+A separate and much cheaper measurement then refuted the claim the comparison was meant
+to test: two builds of a `COPY docker/archives/` step on one base produce different
+layers, and the uncompressed tars differ only in the two directory mtimes Docker stamps
+with the build's own clock.
+
+**Why:** leaving the follow-up as "attempted, stalled" would have hidden the fact a
+reader needs. The stall is not the image store, so no exporter change fixes it on this
+host; and the suite image cannot have an identical layer list as the Dockerfile is
+written, on any host, because the `COPY` of the archive is a layer nothing normalises.
+That is a defect in the Dockerfile rather than a gap in the measurement, and it is worth
+more than the comparison would have been.
+
+**Cost:** the suite image is still not claimed reproducible, and one change moves to a
+later pull request: `RUN --mount=type=bind` instead of `COPY` would keep the archive out
+of the image and remove the 754 MB that the later `rm -rf` only hides. It was recorded
+rather than made here because it changes the shipped image, and the run that would show
+its layer list is the export this host stalls on.
+
+**Evidence:** `--output type=oci,dest=.bend-cache/repro3/oci-a,tar=false`, steps done at
+466 s, then `#11 exporting layers` for ten minutes with the destination at 0 bytes and
+buildkit at 0.01 % CPU. Three `COPY`-layer builds (`oci-epoch1`, `oci-now`, `oci-epoch2`)
+gave `sha256:32c1c1b8...`, `sha256:cebb6c47...` and `sha256:45f9da10...`; `diff -u` of
+`tar -tvf` over the epoch pair differs only in `opt/` and `opt/archives/`.
+
+---
+
 ## 2026-12-07 - The lock and the `FROM` lines are checked against each other
 
 **Decided:** `tools/check_base_pins.py` fails when a Dockerfile's digest-pinned `FROM`

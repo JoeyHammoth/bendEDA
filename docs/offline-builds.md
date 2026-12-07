@@ -167,15 +167,35 @@ saw; the eleven other differing entries were the container runtime's own mounts
 `docker/Dockerfile.oss-cad` over the staged 754,324,403-byte archive completed with seven
 layers — the first is the toolchain base's `sha256:60622903...`, the suite's own
 `sha256:ddb4aa62...` — config `sha256:e2c3987c...` and 7,254,825,958 bytes unpacked, and
-`yosys 0.71+59` answers inside it. A second build's steps completed as well, but Docker
-Desktop on Windows stalls exporting a second 7.2 GB image to the image store: the build
-stops at `exporting layers` with the builder at ~0 % CPU and no further writes to the
-virtual disk. That happened three times, including after a daemon restart and after the
-first image was removed, while a 116 MB probe image exports in 3.6 s on the same daemon
-— so the stall is the size of the export, not a dead daemon. No second layer list was
-obtained. The suite's own layer is therefore **not** claimed reproducible here: what is
-measured is the toolchain base above, and the cross-build tie a report cites is the
-archive digest, not a layer comparison.
+`yosys 0.71+59` answers inside it. A second build's steps complete, but exporting a
+second 7.2 GB image stalls at `exporting layers` with the builder at ~0 % CPU and no
+further writes: four times, the last of them with
+`--output type=oci,dest=…,tar=false`, which skips the image store and writes blobs into a
+directory. The store is therefore not the cause, and a different exporter is not the
+remedy. Export size is what the limit follows — the 516 MB toolchain base exports in
+105.9 s and a 116 MB probe in 3.6 s on the same daemon.
+
+The layer question does not need that export to be answered. Two builds of a Dockerfile
+whose only step is `COPY docker/archives/` on the same digest-pinned base produce
+different layers: `sha256:32c1c1b8...` and `sha256:45f9da10...`. Unpacking both, the
+staged file is identical and keeps its own mtime (`2026-11-20 11:00` in both), and the
+two directories Docker creates carry each build's wall clock — `opt/` at 14:15 and 14:23,
+`opt/archives/` at 14:15 and 14:21 — which is the whole of the difference. A third build
+left the staged file at the build's own clock and produced a third digest; the pair that
+agreed on the file's mtime already disagrees, so the directory entries are enough on
+their own.
+
+The consequence is exact rather than a measurement gap: **as written, the suite image
+cannot have an identical layer list across two builds**, whatever the exporter does,
+because the `COPY` of the archive is a layer that no normalisation reaches. The fix is
+not a bigger host or a longer wait: `RUN --mount=type=bind`, mounting `docker/archives`
+at `/opt/archives`, keeps the archive out of the image altogether — it also removes
+the 754 MB that the later `rm -rf /opt/archives` only hides — and leaves the `RUN`
+layers, which already rewrite every mtime newer than `SOURCE_DATE_EPOCH`. That change is
+recorded here rather than made in this pull request: it changes the shipped image, and
+the run that would show its layer list is the export this host stalls on. What is
+measured is the toolchain base above; the cross-build tie a report cites is the archive
+digest, not a layer comparison.
 
 The lock pins the archive, and the digest check enforces that; the Dockerfile pins the
 Debian input and the build clock. Publishing either image is still gated on criterion
