@@ -343,13 +343,14 @@ the development host (Docker 29.9.3, containerd snapshotter), a bare
 `FROM debian:bookworm-slim` built twice seconds apart produced two ids (`4e8f6f07...`
 and `6bab256a...`) over an identical layer set and an identical config: the id also
 covers the build's own identity, so it cannot match across builds. The suite's toolchain
-base is not reproducible either: two `--no-cache` builds of
-`docker/Dockerfile.oss-cad-base` minutes apart disagreed at layer 1, the
-`apt-get install` layer (`40105453...` against `a1a2e05d...`, image sizes 516,260,756 and
-516,260,842 bytes), because the installed files carry the install time as their mtime.
-The suite image is built `FROM` that base in every job, so its layers move with it; the
-four ids the recorded runs cite (`41aa2359...`, `b913eeab...`, `1002428704...`,
-`ec024ea6...`) are four builds of one Dockerfile.
+base was not reproducible either — the paragraph below records what changed on
+2026-12-07 — so two `--no-cache` builds of `docker/Dockerfile.oss-cad-base` minutes
+apart disagreed at layer 1, the `apt-get install` layer (`40105453...` against
+`a1a2e05d...`, image sizes 516,260,756 and 516,260,842 bytes), because the installed
+files carried the install time as their mtime. The suite image was built `FROM` that
+base in every job, so its layers moved with it; the four ids the recorded runs cite
+(`41aa2359...`, `b913eeab...`, `1002428704...`, `ec024ea6...`) are four builds of one
+Dockerfile.
 
 That is why the comparison treats `image_id` as a within-job binding and nothing more:
 both halves share one build, so a mismatch there means the pair is not an experiment,
