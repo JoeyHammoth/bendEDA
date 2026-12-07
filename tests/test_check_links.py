@@ -9,8 +9,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from tools.check_links import main
+from tools.check_links import check_url, main, scan
 
 
 class TestCheckLinks(unittest.TestCase):
@@ -134,6 +135,148 @@ class TestCheckLinks(unittest.TestCase):
         code, _out, err = self.run_check(good_a, good_b, bad_c)
         self.assertEqual(code, 1)
         self.assertIn("c.md:1: nope.md", err)
+
+
+class TestExternalLinks(unittest.TestCase):
+    """`--external` fetches what it scanned, and its exit code names the failure.
+
+    The network is mocked throughout: a test that called github.com would be measuring
+    the world's uptime and this repository's live links, not the checker's logic. The
+    live sweep is `.github/workflows/links.yml`'s job, and it is not a required check.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def write(self, rel: str, content: str) -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def run_external(
+        self, *flags: str, status: int | None = 200
+    ) -> tuple[int, str, str, list[str]]:
+        """Run `--external` over the temporary tree with every URL answering `status`."""
+        fetched: list[str] = []
+
+        def answer(url: str, **_kwargs: object) -> int | None:
+            fetched.append(url)
+            return status
+
+        out = io.StringIO()
+        err = io.StringIO()
+        argv = ["check_links.py", "--external", *flags, str(self.root)]
+        with mock.patch("tools.check_links.check_url", side_effect=answer):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = main(argv)
+        return code, out.getvalue(), err.getvalue(), fetched
+
+    def test_autolinks_and_markdown_links_are_both_fetched(self) -> None:
+        page = self.write(
+            "notes.md",
+            "<https://github.com/JoeyHammoth/bendEDA/pull/84>\n"
+            "[issues](https://github.com/JoeyHammoth/bendEDA/issues)\n",
+        )
+        findings, urls = scan(page)
+        self.assertEqual(findings, [])
+        self.assertEqual(
+            urls,
+            [
+                (1, "https://github.com/JoeyHammoth/bendEDA/pull/84"),
+                (2, "https://github.com/JoeyHammoth/bendEDA/issues"),
+            ],
+        )
+
+        code, out, err, fetched = self.run_external()
+        self.assertEqual(code, 0, msg=err)
+        self.assertEqual(len(fetched), 2)
+        self.assertIn("external links: 2 fetched, 0 dead, 0 unchecked", out)
+
+    def test_a_dead_link_exits_1_and_names_the_file_and_line(self) -> None:
+        self.write(
+            "docs/notes.md",
+            "# Notes\n\n<https://github.com/JoeyHammoth/bendEDA/pull/999>\n",
+        )
+        for status in (404, 410):
+            with self.subTest(status=status):
+                code, _out, err, _fetched = self.run_external(status=status)
+                self.assertEqual(code, 1)
+                self.assertIn(
+                    f"link dead: https://github.com/JoeyHammoth/bendEDA/pull/999: "
+                    f"{status} (",
+                    err,
+                )
+                self.assertIn("docs/notes.md:3)", err)
+
+    def test_an_unreachable_host_exits_3_rather_than_calling_it_dead(self) -> None:
+        self.write("notes.md", "[repo](https://github.com/JoeyHammoth/bendEDA)\n")
+
+        code, out, err, _fetched = self.run_external(status=None)
+        self.assertEqual(code, 3)
+        self.assertIn(
+            "link unchecked: https://github.com/JoeyHammoth/bendEDA: no response (",
+            err,
+        )
+        self.assertIn("notes.md:1)", err)
+        # The summary still counts what happened, so a reader sees "unchecked" rather
+        # than an empty success line.
+        self.assertIn("external links: 1 fetched, 0 dead, 1 unchecked", out)
+
+        # A 5xx is the host's problem, not a dead link.
+        code, _out, err, _fetched = self.run_external(status=503)
+        self.assertEqual(code, 3)
+        self.assertIn(": 503 (", err)
+        self.assertIn("notes.md:1)", err)
+
+    def test_links_to_other_peoples_hosts_are_left_alone_unless_asked(self) -> None:
+        self.write("notes.md", "[elsewhere](https://example.com/page)\n")
+
+        code, out, _err, fetched = self.run_external()
+        self.assertEqual(code, 0)
+        self.assertEqual(fetched, [])
+        self.assertIn("external links: 0 fetched, 0 dead, 0 unchecked", out)
+
+        code, out, _err, fetched = self.run_external("--all-hosts")
+        self.assertEqual(code, 0)
+        self.assertEqual(fetched, ["https://example.com/page"])
+        self.assertIn("external links: 1 fetched, 0 dead, 0 unchecked", out)
+
+    def test_templates_and_loopback_are_not_fetched(self) -> None:
+        self.write(
+            "notes.md",
+            "\n".join(
+                [
+                    "[api](https://github.com/JoeyHammoth/bendEDA?token=$TOKEN)",
+                    "[health](http://localhost:8080/health)",
+                    "[proxy](http://bendeda-proxy:8081/health)",
+                ]
+            )
+            + "\n",
+        )
+        code, out, _err, fetched = self.run_external()
+        self.assertEqual(code, 0)
+        self.assertEqual(fetched, [])
+        self.assertIn("external links: 0 fetched", out)
+
+    def test_head_refusal_falls_back_to_get(self) -> None:
+        with mock.patch("tools.check_links._request", side_effect=[405, 200]) as request:
+            self.assertEqual(check_url("https://github.com/JoeyHammoth/bendEDA"), 200)
+        self.assertEqual(
+            [call.args[1] for call in request.call_args_list],
+            ["HEAD", "GET"],
+        )
+
+    def test_a_server_error_is_retried_once(self) -> None:
+        with mock.patch("tools.check_links._request", side_effect=[503, 200]) as request:
+            with mock.patch("tools.check_links.time.sleep") as sleep:
+                self.assertEqual(check_url("https://github.com/JoeyHammoth/bendEDA"), 200)
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(2)
 
 
 if __name__ == "__main__":
