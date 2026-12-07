@@ -48,10 +48,14 @@ matrix cell writes those facts to `environment.json` beside its score:
 
 | Image | Pin | Digest verified | Built |
 |---|---|---|---|
-| `bend` | release 2.0.40, tag commit `624dd9f` | **yes** — linux-x64 archive `c9ff8d67…` matches both the GitHub asset digest and the installer's embedded hash | **yes**, by the `bend-image` CI job; also **offline** (`--network=none`) with the archive staged in `docker/archives/` |
+| `bend` | release 2.0.40, tag commit `624dd9f`; base `debian:bookworm-slim@sha256:e67eeead…` | **yes** — linux-x64 archive `c9ff8d67…` matches both the GitHub asset digest and the installer's embedded hash | **yes**, by the `bend-image` CI job; also **offline** (`--network=none`) with the archive staged in `docker/archives/` |
 | `oss-cad` | release 2026-11-20, archive `6e200a57…` | **yes** — the release publishes a sha256 per asset; re-checked at build | **yes**, offline (`--network=none`) from a staged archive, in CI too; suite `sha256:41aa2359…` |
 | `oss-cad-base` | debian bookworm + the apt packages | n/a | **yes**, once, with a network; `sha256:5fbcdb42…`; a prerequisite, not published (criterion 3) |
-| `harness` | python 3.12 + node 20 | n/a | **yes**, offline (`--network=none`) and in CI |
+| `harness` | `python:3.12-slim-bookworm@sha256:b1233897…` + `node:20-bookworm-slim@sha256:2cf067cf…` | n/a (the bases are named by digest in the Dockerfile) | **yes**, offline (`--network=none`) and in CI |
+
+The three digests in `docker/versions.lock` (`offline_bases`) are also the `FROM` lines,
+so the lock cannot drift from what the build asks for. CI pulls those digests before an
+offline build; the build itself then resolves them from the local store.
 
 A local build on 2026-11-25 resolved to `sha256:c58a8810…` (346,138,690 bytes), after
 `bendeda/score.py`, `bendeda/replay.py` and `bendeda/matrix.py` changed; the smoke and

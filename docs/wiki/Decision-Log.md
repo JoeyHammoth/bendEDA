@@ -4,6 +4,36 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - The base images are pinned where they are used, not only where they are recorded
+
+**Decided:** `docker/Dockerfile.bend` names
+`debian:bookworm-slim@sha256:e67eeead…`, `docker/Dockerfile.harness` names the Python and
+Node digests in its two `FROM` lines, and the CI jobs that build them `docker pull` the
+same digests before starting the build. They are the digests `docker/versions.lock`
+already recorded under `offline_bases`.
+
+**Why:** a lockfile cannot constrain a build. `FROM debian:bookworm-slim` resolves to
+whatever that tag points at on the day, so the lock could go on describing the image it
+pointed at in November while the build silently used a newer one. An offline build has a
+second failure mode on top of the drift: with no route to a registry the tag pull either
+fails a build whose inputs were supposed to be present, or, worse, succeeds against a
+cache and hands over an image nobody pinned. Naming the digest in the `FROM` line makes
+the pin and the build one fact.
+
+**Cost:** a digest withdrawn from the registry breaks the build rather than sliding to a
+newer image — which is the intent, but it is also a thing to notice when a base is
+deliberately bumped, in two places instead of one. The `docker pull` steps have to name
+the digest too; pulling by tag would leave the build resolving a reference the store does
+not hold.
+
+**Evidence:** `docker image inspect --format '{{json .RepoDigests}}'` on all three local
+images returned exactly the pinned digests. `docker build --network=none -f
+docker/Dockerfile.harness` then built from them in 3.5 s and reported `bendeda 0.0.1`, and
+`docker build --network=none -f docker/Dockerfile.bend` over a staged 36 MB archive built
+and reported `bend 2.0.40`.
+
+---
+
 ## 2026-12-07 - A translation-fidelity report names the archive, not only the image id
 
 **Decided:** `docker/Dockerfile.oss-cad` writes the archive name and the sha256 it

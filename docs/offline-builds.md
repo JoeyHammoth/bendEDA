@@ -17,6 +17,30 @@ check: either the build complains about network access or it does not.
 | `bend` | **yes** | the release archive is staged, so the build skips `curl` and `apt` entirely |
 | `oss-cad` | **yes** | Debian's packages arrive in a digest-pinned prerequisite image; the suite itself comes from a staged archive |
 
+### The bases are pinned where they are used
+
+A digest in a lockfile does not constrain a build. Until 2026-12-07 the three base
+images were recorded by digest in `docker/versions.lock` while the Dockerfiles still
+said `FROM debian:bookworm-slim`, `FROM python:3.12-slim-bookworm` and
+`FROM node:20-bookworm-slim` — so the tag could move and the lock would go on
+describing an image the build no longer used. All three now name the digest in the
+`FROM` line, and CI pulls those digests before it starts the offline build, so the
+build finds them in the local store instead of reaching for a registry it does not
+have:
+
+```console
+$ docker build --network=none -f docker/Dockerfile.harness -t bendeda/harness:0.0.1 .
+#14 DONE 3.5s
+$ docker run --rm bendeda/harness:0.0.1 --version
+bendeda 0.0.1
+$ docker build --network=none -f docker/Dockerfile.bend -t bendeda/bend:2.0.40 .
+$ docker run --rm bendeda/bend:2.0.40 version
+bend 2.0.40
+```
+
+A tag-based `FROM` would have let the same command pull a newer Debian point release
+and produce a different image under the same tag. What is pinned is what runs.
+
 ### Harness
 
 ```console
@@ -137,8 +161,8 @@ Debian input and the build clock. Publishing either image is still gated on crit
 
 ## Reproducing the checks
 
-CI enforces all three paths: `harness-image` pulls its two base images and builds with
-`--network=none`; `bend-image` stages the release archive and builds with
-`--network=none`; `oss-cad-image` stages the suite archive, builds the toolchain base,
-then builds the suite with `--network=none`. The commands above are the same ones, run
-locally.
+CI enforces all three paths: `harness-image` pulls its two base images by digest and
+builds with `--network=none`; `bend-image` pulls the Debian digest, stages the release
+archive and builds with `--network=none`; `oss-cad-image` stages the suite archive,
+builds the toolchain base, then builds the suite with `--network=none`. The commands
+above are the same ones, run locally.

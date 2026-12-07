@@ -8,7 +8,12 @@
 #
 # No clang/LLVM here: proof checking and `-o model.mjs` do not need a C toolchain.
 # Add it only if a gate needs a native binary.
-FROM debian:bookworm-slim
+#
+# The base is pinned by digest, not by tag: `debian:bookworm-slim` is a moving name,
+# and a tag that moves is a rebuild nobody asked for. The digest is the one
+# `docker/versions.lock` records (`offline_bases.debian`) and the one the toolchain
+# base uses. An offline build must already hold it; CI pulls the digest first.
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 ARG BEND_VERSION=2.0.40
 ARG BEND_SHA256_LINUX_X64=c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b
