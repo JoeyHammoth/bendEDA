@@ -33,8 +33,8 @@ The file is JSON so the check can read and write it:
 ```
 
 The record is keyed by the Dockerfile path as given on the command line. Only `layers` is
-compared: two builds of the same layer list can differ in `size` by a few bytes, because
-the size covers the config, which carries the build time. `size` is recorded and printed
+compared: two builds of the same layer list can differ in `size` by a few kilobytes,
+because the size covers the config, which carries the build time. `size` is recorded and printed
 for a reader, not used as a pass condition. A key other than `images` (this repository
 keeps a superseded shape under `superseded`) is left untouched.
 
@@ -82,7 +82,7 @@ BASELINE_NOTE = (
     "Written by tools/check_image_reproducible.py --write-baseline; compared by "
     "--baseline. Keyed by the Dockerfile path. Only `layers` is a pass condition: `size` "
     "covers the config, which carries the build time, so two builds of one layer list can "
-    "differ in it by a few bytes."
+    "differ in it by a few kilobytes."
 )
 
 
