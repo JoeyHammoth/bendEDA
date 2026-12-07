@@ -38,8 +38,9 @@ matrix cell writes those facts to `environment.json` beside its score:
   the reasoning are in `docs/offline-builds.md`.
 - **`oss-cad` builds offline too, from two images.** `docker/Dockerfile.oss-cad-base`
   carries the apt packages (`g++`, `make`, `zlib`, `readline`) and is built once with a
-  network; `docker/Dockerfile.oss-cad` starts from it and takes the 754 MB suite from a
-  staged archive, so the suite's own build runs `--network=none`. Measured 2026-11-24:
+  network; `docker/Dockerfile.oss-cad` starts from it and bind-mounts the 754 MB suite
+  from a staged archive, so the suite's own build runs `--network=none` and the archive
+  never becomes a layer (2026-12-07; `docs/offline-builds.md`). Measured 2026-11-24:
   base `#6 DONE 52.3s`, suite `#11 DONE 232.3s`, `yosys 0.71+59`, `verilator 5.055`,
   `iverilog 14.0`, and `tests.test_vector_path` runs its Verilator DUT instead of
   skipping. Publishing either image still waits on criterion 3.
@@ -54,11 +55,12 @@ matrix cell writes those facts to `environment.json` beside its score:
 | `harness` | `python:3.12-slim-bookworm@sha256:b1233897…` + `node:20-bookworm-slim@sha256:2cf067cf…` | n/a (the bases are named by digest in the Dockerfile) | **yes**, offline (`--network=none`) and in CI |
 
 The three digests in `docker/versions.lock` (`offline_bases`) are also the `FROM` lines,
-so the lock cannot drift from what the build asks for. CI pulls those digests before an
-offline build; the build itself then resolves them from the local store.
-`python tools/check_base_pins.py` is what keeps the two statements one fact: it fails on
-a `FROM` digest the lock does not record, a tag where an external base belongs, and a
-lock entry no Dockerfile uses any more.
+and the references CI pulls before an offline build, so the pin has three statements and
+one value. `python tools/check_base_pins.py` is what keeps them one fact: it fails on a
+`FROM` digest the lock does not record, a `docker pull` by tag or by another digest, a tag
+where an external base belongs, and a lock entry no Dockerfile uses any more. An offline
+build cannot pull, so that step is the only way the image reaches the store — which is why
+it is checked rather than assumed to agree.
 
 A local build on 2026-11-25 resolved to `sha256:c58a8810…` (346,138,690 bytes), after
 `bendeda/score.py`, `bendeda/replay.py` and `bendeda/matrix.py` changed; the smoke and

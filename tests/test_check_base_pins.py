@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The lock is a record and the `FROM` lines are what a build reads; they must agree.
+"""The lock is a record, the `FROM` lines are what a build reads, and CI pulls are how
+the base reaches the store. All three must agree.
 
-Each case here is a way the two can drift: a digest bumped in one place only, a
-`FROM` that names a tag instead of a digest, a pin left in the lock after the
-Dockerfile stopped using it, and `ARG` indirection that resolves to something else.
-The last case runs the guard over this repository's own files, because a guard that
-only ever sees fixtures is a guard that never reads what it protects.
+Each case here is a way two of them can drift: a digest bumped in one place only, a
+`FROM` that names a tag instead of a digest, a pin left in the lock after the Dockerfile
+stopped using it, `ARG` indirection that resolves to something else, and a `docker pull`
+that fetches an image the lock does not describe. The last case runs the guard over this
+repository's own files, because a guard that only ever sees fixtures is a guard that
+never reads what it protects.
 """
 
 from __future__ import annotations
@@ -35,6 +37,16 @@ python:
   required: ">=3.12"
 """
 
+WORKFLOW = f"""
+jobs:
+  build:
+    steps:
+      - name: Pull the base images the offline build is allowed to assume
+        run: |
+          docker pull debian:bookworm-slim@{DEBIAN}
+          docker pull python:3.12-slim-bookworm@{PYTHON}
+"""
+
 
 class TestBasePins(unittest.TestCase):
     def setUp(self) -> None:
@@ -52,8 +64,16 @@ class TestBasePins(unittest.TestCase):
         path.write_text(body, encoding="utf-8")
         return path
 
-    def guard(self, *paths: Path) -> tuple[int, str, str]:
-        argv = ["--lock", str(self.lock), *(str(p) for p in paths)]
+    def workflow(self, body: str, name: str = "ci.yml") -> Path:
+        path = self.root / name
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def guard(self, *paths: Path, workflows: tuple[Path, ...] = ()) -> tuple[int, str, str]:
+        argv = ["--lock", str(self.lock)]
+        for workflow in workflows:
+            argv += ["--workflows", str(workflow)]
+        argv += [str(p) for p in paths]
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = main(argv)
@@ -151,6 +171,53 @@ class TestBasePins(unittest.TestCase):
         self.assertEqual(code, 0, msg=err)
         self.assertIn("1 local prerequisite(s)", out)
 
+    def test_a_ci_pull_of_the_recorded_digests_passes(self) -> None:
+        workflow = self.workflow(WORKFLOW)
+        code, out, err = self.guard(*self.both_pinned(), workflows=(workflow,))
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("2 CI pull(s) match", out)
+
+    def test_a_ci_pull_of_another_digest_is_refused(self) -> None:
+        workflow = self.workflow(WORKFLOW.replace(DEBIAN, OTHER))
+        code, _, err = self.guard(*self.both_pinned(), workflows=(workflow,))
+        self.assertEqual(code, 1)
+        self.assertIn("the pull debian:bookworm-slim", err)
+        self.assertIn("disagrees with offline_bases.debian", err)
+
+    def test_a_ci_pull_by_tag_is_refused(self) -> None:
+        # A tag pull resolves to whatever the registry says today, and an offline build
+        # then uses an image no file in the tree names.
+        workflow = self.workflow(
+            f"jobs:\n  build:\n    steps:\n      - run: docker pull debian:bookworm-slim\n"
+        )
+        code, _, err = self.guard(*self.both_pinned(), workflows=(workflow,))
+        self.assertEqual(code, 1)
+        self.assertIn("the pull debian:bookworm-slim names a tag, not a digest", err)
+
+    def test_a_ci_pull_of_a_base_the_lock_does_not_record_is_refused(self) -> None:
+        workflow = self.workflow(
+            f"jobs:\n  build:\n    steps:\n      - run: docker pull rust:1.80-slim@{OTHER}\n"
+        )
+        code, _, err = self.guard(*self.both_pinned(), workflows=(workflow,))
+        self.assertEqual(code, 1)
+        self.assertIn("the pull rust:1.80-slim", err)
+        self.assertIn("does not record", err)
+
+    def test_a_commented_out_pull_is_not_checked(self) -> None:
+        workflow = self.workflow(
+            WORKFLOW + f"          # docker pull debian:bookworm-slim@{OTHER}\n"
+        )
+        code, out, err = self.guard(*self.both_pinned(), workflows=(workflow,))
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("2 CI pull(s) match", out)
+
+    def test_a_named_workflow_that_is_missing_is_refused(self) -> None:
+        code, _, err = self.guard(
+            *self.both_pinned(), workflows=(self.root / "no-such-workflow.yml",)
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("no-such-workflow.yml: not found", err)
+
     def test_an_empty_pin_block_is_not_a_pass(self) -> None:
         self.lock.write_text("offline_bases:\n\npython:\n  required: \">=3.12\"\n", encoding="utf-8")
         code, _, err = self.guard(*self.both_pinned())
@@ -165,6 +232,9 @@ class TestBasePins(unittest.TestCase):
         self.assertEqual(code, 0, msg=err.getvalue())
         self.assertIn("4 pinned base(s) match", out.getvalue())
         self.assertIn("1 local prerequisite(s)", out.getvalue())
+        # Every base the offline builds need is pulled by digest in a workflow; the
+        # whole-set run reads those pulls, so this count is part of the repo's pin.
+        self.assertIn("3 CI pull(s) match", out.getvalue())
 
 
 if __name__ == "__main__":

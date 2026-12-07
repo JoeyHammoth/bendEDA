@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fail when a Dockerfile's `FROM` digest and `docker/versions.lock` disagree.
 
-`offline_bases` in the lock is a record; the `FROM` lines are what the build reads.
-Those are two statements of one pin, and they drift silently: a digest bumped in the
-lock and not in the Dockerfile leaves a document describing an image nobody builds,
-and a digest bumped in the Dockerfile and not in the lock leaves a record that says
-the old image was used. Neither shows up in any other check — the build succeeds
-either way.
+`offline_bases` in the lock is a record; the `FROM` lines are what the build reads; the
+`docker pull` steps in CI are how an offline build gets the base into the store at all.
+Those are three statements of one pin, and they drift silently: a digest bumped in the
+lock and not in the Dockerfile leaves a document describing an image nobody builds, a
+digest bumped in the Dockerfile and not in the lock leaves a record that says the old
+image was used, and a pull that names another digest hands the build a base no file
+pins. None of the three shows up in any other check — the build succeeds either way.
 
 The rules:
 
@@ -16,12 +17,19 @@ The rules:
 - a `FROM` of an external image must name a digest (a tag is a moving name);
 - a `FROM` of `bendeda/...` is a prerequisite this repository builds, so a tag is
   what it has and it is not compared with `offline_bases`;
+- a `docker pull` in a CI workflow must name that same digest: an offline build cannot
+  pull, so the pull step is the only place the image enters the local store and a pull
+  by tag or by another digest makes the build resolve something no file pins;
 - every `offline_bases` entry must be a `FROM` in some Dockerfile, so a pin cannot
   rot in the lock after the Dockerfile stops using it.
 
 `ARG` indirection is resolved from the `ARG` default (`ARG BASE=debian:...` then
 `FROM ${BASE}`), because that is how the two offline Dockerfiles name their bases.
 A `FROM` of a variable with no default cannot be checked offline, so it fails.
+
+The workflow scan reads the `DEFAULT_WORKFLOWS` globs when no Dockerfile is named,
+which is how CI and `pre-commit` call the guard. Naming Dockerfiles asks about those
+files, so the scan is skipped then unless `--workflows` names a file to read.
 """
 
 from __future__ import annotations
@@ -34,11 +42,13 @@ from pathlib import Path
 
 DEFAULT_LOCK = Path("docker/versions.lock")
 DEFAULT_PATTERN = "docker/Dockerfile*"
+DEFAULT_WORKFLOWS = (".github/workflows/*.yml", ".github/workflows/*.yaml")
 
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 FROM = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?(\S+)", re.IGNORECASE)
 ARG = re.compile(r"^ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$", re.IGNORECASE)
 VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+PULL = re.compile(r"\bdocker\s+pull\s+((?:--\S+\s+)*\S+)")
 
 # Images this repository builds itself. A tag is the only name they have: they are
 # not in a registry, and `offline_bases` is about images a build may assume are present.
@@ -53,7 +63,7 @@ class Base:
 
 
 def _code(line: str) -> str:
-    """Drop a Dockerfile comment. A digest and a tag never contain `#`."""
+    """Drop a comment. A digest and a tag never contain `#`."""
     return line.split("#", 1)[0].strip()
 
 
@@ -124,11 +134,74 @@ def from_lines(path: Path) -> tuple[list[Base], list[str]]:
     return found, problems
 
 
+def pull_lines(path: Path) -> list[Base]:
+    """Every `docker pull` in a workflow file. A commented-out one is not a pull."""
+    pulls: list[Base] = []
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = _code(raw)
+        if not line:
+            continue
+        for match in PULL.finditer(line):
+            pulls.append(Base(path, number, match.group(1)))
+    return pulls
+
+
+def compare(
+    base: Base, recorded: dict[str, tuple[str, str]], lock: Path, problems: list[str], verb: str
+) -> bool:
+    """Check one ref against the lock. True only when it matches a recorded digest."""
+    repo, digest = split_ref(base.ref)
+    where = f"{base.path}:{base.line}"
+    if digest is None:
+        problems.append(f"{where}: {verb} {base.ref} names a tag, not a digest")
+        return False
+    if not DIGEST.match(digest):
+        problems.append(f"{where}: {verb} {base.ref} has a malformed digest")
+        return False
+    if repo not in recorded:
+        problems.append(f"{where}: {verb} {base.ref} pins a digest {lock} does not record")
+        return False
+    name, want = recorded[repo]
+    if want != digest:
+        problems.append(
+            f"{where}: {verb} {base.ref} disagrees with offline_bases.{name} ({want})"
+        )
+        return False
+    return True
+
+
+def workflow_paths(asked: list[Path] | None, dockerfiles: list[Path]) -> list[Path]:
+    """The workflow files to read for `docker pull` digests.
+
+    The default globs are read for a whole-set run (CI, `pre-commit`, `make hygiene`).
+    A run that names Dockerfiles is about those files; it reads workflows only when
+    `--workflows` asks, so a fixture in a temporary directory is not compared with this
+    repository's CI on the side.
+    """
+    if asked:
+        return list(dict.fromkeys(asked))
+    if dockerfiles:
+        return []
+    found: dict[Path, None] = {}
+    for pattern in DEFAULT_WORKFLOWS:
+        for path in sorted(Path().glob(pattern)):
+            found.setdefault(path, None)
+    return list(found)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the guard. `argv` excludes the program name, as `sys.argv[1:]` does."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("dockerfiles", nargs="*", type=Path, help=f"default: {DEFAULT_PATTERN}")
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
+    parser.add_argument(
+        "--workflows",
+        type=Path,
+        action="append",
+        metavar="PATH",
+        help="workflow to read `docker pull` digests from; repeatable. "
+        f"default: {', '.join(DEFAULT_WORKFLOWS)} when no Dockerfile is named",
+    )
     # Intermixed, so `check_base_pins.py docker/Dockerfile.bend --lock other.lock`
     # reads the way it is typed; plain `parse_args` refuses a positional after an
     # option once the `nargs="*"` list has been closed.
@@ -173,28 +246,23 @@ def main(argv: list[str] | None = None) -> int:
         for base in bases:
             repo, digest = split_ref(base.ref)
             seen.add(repo)
-            if digest is None:
-                if repo.startswith(LOCAL_PREFIX):
-                    local += 1
-                    continue
-                problems.append(f"{path}:{base.line}: FROM {base.ref} names a tag, not a digest")
+            if digest is None and repo.startswith(LOCAL_PREFIX):
+                local += 1
                 continue
-            if not DIGEST.match(digest):
-                problems.append(f"{path}:{base.line}: FROM {base.ref} has a malformed digest")
-                continue
-            if repo not in recorded:
-                problems.append(
-                    f"{path}:{base.line}: FROM {base.ref} pins a digest {args.lock} does not record"
-                )
-                continue
-            name, want = recorded[repo]
-            if want != digest:
-                problems.append(
-                    f"{path}:{base.line}: FROM {base.ref} disagrees with "
-                    f"offline_bases.{name} ({want})"
-                )
-                continue
-            pinned += 1
+            if compare(base, recorded, args.lock, problems, "FROM"):
+                pinned += 1
+
+    # An offline build cannot pull, so these steps are the only way a base reaches the
+    # store. A pull by tag, or by a digest the lock does not record, is the build using
+    # an image no file describes — and it looks exactly like success.
+    pulled = 0
+    for path in workflow_paths(args.workflows, args.dockerfiles):
+        if not path.exists():
+            problems.append(f"{path}: not found")
+            continue
+        for pull in pull_lines(path):
+            if compare(pull, recorded, args.lock, problems, "the pull"):
+                pulled += 1
 
     # Only when the whole set was scanned: a caller who named one Dockerfile asked about
     # that file, and every other base would look like a pin the tree has dropped.
@@ -217,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"base pin guard: {pinned} pinned base(s) match {args.lock}; "
+        f"{pulled} CI pull(s) match; "
         f"{local} local prerequisite(s) built here, not pinned by digest"
     )
     return 0

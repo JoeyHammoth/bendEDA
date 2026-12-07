@@ -175,27 +175,38 @@ directory. The store is therefore not the cause, and a different exporter is not
 remedy. Export size is what the limit follows — the 516 MB toolchain base exports in
 105.9 s and a 116 MB probe in 3.6 s on the same daemon.
 
-The layer question does not need that export to be answered. Two builds of a Dockerfile
-whose only step is `COPY docker/archives/` on the same digest-pinned base produce
-different layers: `sha256:32c1c1b8...` and `sha256:45f9da10...`. Unpacking both, the
-staged file is identical and keeps its own mtime (`2026-11-20 11:00` in both), and the
-two directories Docker creates carry each build's wall clock — `opt/` at 14:15 and 14:23,
-`opt/archives/` at 14:15 and 14:21 — which is the whole of the difference. A third build
-left the staged file at the build's own clock and produced a third digest; the pair that
-agreed on the file's mtime already disagrees, so the directory entries are enough on
-their own.
+The layer question does not need that export to be answered, and answering it corrected
+what this note said first. Pairs of `--no-cache` builds of a probe — the digest-pinned
+Debian base, a real `tar -xzf` of the 36 MB Bend release archive into `/opt/bend`, the
+same `find` the images use to rewrite every mtime newer than `SOURCE_DATE_EPOCH` — gave
+this rule:
 
-The consequence is exact rather than a measurement gap: **as written, the suite image
-cannot have an identical layer list across two builds**, whatever the exporter does,
-because the `COPY` of the archive is a layer that no normalisation reaches. The fix is
-not a bigger host or a longer wait: `RUN --mount=type=bind`, mounting `docker/archives`
-at `/opt/archives`, keeps the archive out of the image altogether — it also removes
-the 754 MB that the later `rm -rf /opt/archives` only hides — and leaves the `RUN`
-layers, which already rewrite every mtime newer than `SOURCE_DATE_EPOCH`. That change is
-recorded here rather than made in this pull request: it changes the shipped image, and
-the run that would show its layer list is the export this host stalls on. What is
-measured is the toolchain base above; the cross-build tie a report cites is the archive
-digest, not a layer comparison.
+| Shape | Two builds | Size |
+|---|---|---|
+| `COPY docker/archives/`, rewrite in a later RUN | the extract layer differs too | — |
+| `COPY docker/archives/`, rewrite in the same RUN | the extract and `useradd` layers match; the `COPY` layer still differs | 322,024,812 |
+| `RUN --mount=type=bind`, rewrite in the same RUN | **identical** (`sha256:60622903...`, `sha256:8e42c239...`, `sha256:e2297f0b...`) | 249,703,542 |
+
+A layer's tar carries the mtimes its files had when that step finished, so a rewrite in a
+*later* RUN does not reach back into an earlier one. That is why the copy is not the whole
+story, and why the toolchain base above is reproducible: its rewrite is in the same RUN as
+`apt-get install`. A layer is reproducible when the step that writes a file also
+normalises it, and a `COPY` can never do that because it is its own instruction.
+
+So the fix has two halves, both now in `docker/Dockerfile.oss-cad`: the archive is
+bind-mounted at `/archives` instead of copied, and the extraction, the tool checks and the
+rewrite share one `RUN`. The mount is read-only and newer than the epoch, so it is pruned
+from the walk — an unpruned one fails with `touch: setting times of '/archives': Read-only
+file system`, which is how that was found. Mounting also removes the 754 MB that the old
+`rm -rf /opt/archives` only hid behind a whiteout.
+
+What is measured is that shape at 36 MB and, above, the toolchain base. The suite image's
+own two-build comparison is still unmeasured: its extract layer is 6.5 GB and the export
+of a 7.2 GB image is what this host stalls on. The honest claim is narrower than the one
+this paragraph made before — the layer that could never match is gone and the pattern that
+replaces it is measured, not that a second suite layer list was read. A report still ties
+two runs by the archive digest, not by a layer comparison. `docker/Dockerfile.bend` keeps
+its `COPY`: 36 MB, no normalisation step, and no reproducibility claimed for that image.
 
 The lock pins the archive, and the digest check enforces that; the Dockerfile pins the
 Debian input and the build clock. Publishing either image is still gated on criterion

@@ -45,22 +45,18 @@ oss-cad-suite:
     # (0a8a9cf5..., d98e8ecc...).
     reproducible: "debian:bookworm-slim pinned by digest, SOURCE_DATE_EPOCH=1795132800; apt logs and /var/cache/ldconfig/aux-cache removed, every newer mtime rewritten to the epoch, and the build fails if one is left"
   offline_build: "2026-11-24: suite image sha256:41aa23592e969ab600b62be84b296259f9ccc2b4d2ce913826befdb3b0465f73 built with --network=none in 232.3s from the staged 754,324,403-byte archive; yosys 0.71+59, verilator 5.055 and iverilog 14.0 answer; tests.test_vector_path ran its Verilator DUT (27 tests, OK, 114.9s)"
-  # The suite image is NOT reproducible as this Dockerfile is written, and the reason is
-  # not the export stall. One --no-cache build (2026-12-07) produced layers
-  # 60622903.../ddb4aa62..., config e2c3987c..., 7,254,825,958 bytes unpacked. Four later
-  # attempts to export a second 7.2 GB image stall at `exporting layers` and write
-  # nothing, the last of them to an OCI layout rather than the image store, so the store
-  # is not the cause; a 516 MB export takes 105.9s and a 116 MB probe 3.6s.
-  # A cheaper experiment settles the layer question without that export: two builds of a
-  # Dockerfile whose only step is `COPY docker/archives/` over the same base differ at
-  # that layer (32c1c1b8... against 45f9da10...). The staged file keeps its own mtime
-  # (2026-11-20 11:00 in both) and the two directories Docker creates carry each build's
-  # wall clock (14:15 against 14:23); the uncompressed tars differ in nothing else. So
-  # no layer list can match until the archive stops being copied into a layer: a
-  # `RUN --mount=type=bind` over docker/archives keeps it out of the image and drops the
-  # 754 MB the later `rm -rf` only hides. See docs/offline-builds.md.
+  # The suite image can have an identical layer list as of 2026-12-07, argued from a 36 MB
+  # probe rather than measured on the suite. A layer's tar carries the mtimes its files had
+  # when that step finished, so the COPY of the archive was a layer no later step could
+  # normalise. It is now a read-only bind mount, and the extraction, the tool checks and the
+  # mtime rewrite share one RUN; two builds of that shape over the Bend archive gave
+  # identical layers (60622903..., 8e42c239..., e2297f0b...) and 249,703,542 bytes against
+  # 322,024,812 for the copying shape. Still owed is the suite's own second layer list: one
+  # build produced 7 layers, config e2c3987c..., 7,254,825,958 bytes unpacked, and the
+  # export of a second 7.2 GB image stalled four times on this host (a 516 MB export takes
+  # 105.9s, a 116 MB probe 3.6s, so the limit follows size).
   # A report ties two suite builds by the archive digest, not by a layer comparison.
-  reproducible: "no: the COPY of the staged archive carries the build's directory mtimes (see the note above)"
+  reproducible: "the COPY layer that could never match is gone (2026-12-07); the suite's own two-build comparison is still owed - see docs/offline-builds.md"
 
 node:
   required: ">=20"

@@ -6,6 +6,10 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ## 2026-12-07 - The export stall is not the image store, and the suite layer cannot match
 
+**Superseded (same day) on the layer claim:** the `RUN` layers did *not* normalise the
+earlier extraction layer, and the Dockerfile now mounts the archive; see the entry below.
+The export-stall measurement in this entry stands.
+
 **Decided:** the follow-up that was going to settle the suite image's layer list — build
 it twice with `--output type=oci,dest=…,tar=false`, which writes blobs instead of loading
 the image — was run and did not settle it: the export stalls at the same place at 7.2 GB,
@@ -34,6 +38,64 @@ its layer list is the export this host stalls on.
 buildkit at 0.01 % CPU. Three `COPY`-layer builds (`oci-epoch1`, `oci-now`, `oci-epoch2`)
 gave `sha256:32c1c1b8...`, `sha256:cebb6c47...` and `sha256:45f9da10...`; `diff -u` of
 `tar -tvf` over the epoch pair differs only in `opt/` and `opt/archives/`.
+
+---
+
+## 2026-12-07 - The suite image's `COPY` was half the reason its layers differed
+
+**Decided:** `docker/Dockerfile.oss-cad` bind-mounts `docker/archives` at `/archives`
+instead of copying it, and the extraction, the tool version checks and the mtime rewrite
+share one `RUN`. The copy, and the 754 MB it hid behind a whiteout, are gone.
+
+**Why:** the earlier entry said the `COPY` was the layer that could never match and that
+the `RUN` layers already normalised everything newer than `SOURCE_DATE_EPOCH`. The second
+half was wrong. A layer's tar records the mtimes its files had when that step finished, so
+rewriting them in a later `RUN` leaves the earlier layer holding the build clock. Measured
+on a 36 MB proxy (Debian base, the Bend archive extracted into `/opt/bend`, the same
+`find`): copying with the rewrite in a later `RUN` differs at the extract layer as well;
+copying with the rewrite in the same `RUN` matches at the extract and `useradd` layers and
+still differs at the `COPY`; mounting with the rewrite in the same `RUN` gives identical
+layers (`60622903...`, `8e42c239...`, `e2297f0b...`) and 249,703,542 bytes against
+322,024,812. A layer is reproducible when the step that writes a file also normalises it,
+which is also why the toolchain base is.
+
+**Cost:** the mount is read-only, so it has to be pruned from the timestamp walk; an
+unpruned walk dies with `touch: setting times of '/archives': Read-only file system`, and
+that failure is where the prune came from. The image loses the archive's 754 MB and the
+build reads it from the context rather than copying it to `/tmp` first. The suite image's
+own two-build comparison is still owed — the shape is measured at 36 MB, not at 6.5 GB, and
+the export of a second 7.2 GB image is what this host stalls on. `docker/Dockerfile.bend`
+keeps its `COPY`: 36 MB, no normalisation step, no reproducibility claimed for that image.
+
+**Evidence:** the three probe pairs in `.bend-cache/` on the development host (Docker
+29.9.3), 2026-12-07; `docker build --check` reports no warnings for either Dockerfile; the
+suite image itself is built by the `oss-cad-image` job on this pull request, which also
+runs the Yosys fixture, a real SymbiYosys BMC and the Verilator comparator.
+
+---
+
+## 2026-12-07 - The digest CI pulls is checked, not assumed to match
+
+**Decided:** `tools/check_base_pins.py` also reads every `docker pull` in
+`.github/workflows/*.yml` and fails when it names a tag, a digest the lock does not
+record, or a digest the lock records differently.
+
+**Why:** the entry below made the pin and the build one fact by naming the digest in the
+`FROM` line and pulling that digest in CI, which left a third document to edit with the
+other two and nothing that noticed when it was not edited. The pull is the only way a base
+reaches the store for a `--network=none` build, so a pull by tag, or by an older digest, is
+the build resolving an image no file in the tree describes — and it looks exactly like a
+successful build.
+
+**Cost:** a base bump is still three edits, and now the guard says which one was missed.
+The workflow scan runs when the guard is given no Dockerfiles, which is how CI,
+`make hygiene` and `pre-commit` call it; naming Dockerfiles asks about those files, so
+`--workflows` is what reads a workflow on the side.
+
+**Evidence:** 17 tests in `tests/test_check_base_pins.py`, six of them new for the pull
+path (a matching pull, another digest, a tag, an unrecorded base, a commented-out pull, a
+missing file). The repository case now asserts `3 CI pull(s) match` beside the four pinned
+bases and the one local prerequisite.
 
 ---
 
