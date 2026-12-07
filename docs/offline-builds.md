@@ -184,9 +184,9 @@ layers — the first two are the toolchain base's (`sha256:60622903...`,
 `bendeda/oss-cad-base:2026-11-20`), then `sha256:0959f2fd...`, `sha256:b8222f3a...`,
 `sha256:9989e108...`, `sha256:04d816ed...` and the empty diff `sha256:5f70bf18...` —
 config `sha256:e2c3987c...`, 7,254,825,958 bytes unpacked, and `yosys 0.71+59` answers
-inside it. That list describes the *old* Dockerfile's shape, so the comparison still owed
-is two builds of the new one, not a diff against this list. A second build's steps complete, but exporting a
-second 7.2 GB image stalls at `exporting layers` with the builder at ~0 % CPU and no
+inside it. That list describes the *old* Dockerfile's shape, so the comparison it left owed
+was two builds of the new one, not a diff against this list; the paragraphs below run it.
+A second build's steps complete, but exporting a second 7.2 GB image stalls at `exporting layers` with the builder at ~0 % CPU and no
 further writes: four times, the last of them with
 `--output type=oci,dest=…,tar=false`, which skips the image store and writes blobs into a
 directory. The store is therefore not the cause, and a different exporter is not the
@@ -272,8 +272,10 @@ record says `"base_layers": 2`: the first two layers are the toolchain base's, a
 rebuilt from Debian's archive has a different apt layer as soon as the archive's package
 versions move (a fresh base on 2026-12-07 gave `sha256:614f4a96...` and 518,084,029 bytes
 where an earlier one gave `sha256:ddb4aa62...` and 516,039,631). They are recorded, so the
-list reads as the image's, and not compared. The layers after them are the record's pass
-condition.
+list reads as the image's, and not compared. Neither is `size`, and this pair is why: the
+same two layers read 518,079,933 bytes in the two-build measurement above and 518,084,029
+in this later build, so the figure is not a function of the layer content alone. The
+layers after the base's are the record's pass condition.
 
 That second layer list is also the one place the size question was answered. The suite's
 `Size` fell from 7,254,825,958 to 3,873,853,706 bytes when the archive stopped being

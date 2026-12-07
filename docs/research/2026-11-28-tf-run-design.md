@@ -373,21 +373,29 @@ removed for the same reason — two `--no-cache` builds two minutes apart produc
 identical layers (`sha256:60622903...`, `sha256:614f4a96...`), identical config and the
 same 518,079,933-byte size. Their ids still differ (`0a8a9cf5...`, `d98e8ecc...`)
 because the id covers the build's creation time; `docs/offline-builds.md` records the
-measurement and the one file that used to differ inside the layer.
+measurement and the one file that used to differ inside the layer. `size` is not a
+content digest for the same reason: a later build of those two layers read 518,084,029
+bytes, so the figure tracks the config and is printed rather than compared.
 
-The suite image's own layer is neither measured nor reproducible as the Dockerfile is
-written. One `--no-cache` build produced seven layers (suite layer `sha256:ddb4aa62...`,
-config `sha256:e2c3987c...`, 7,254,825,958 bytes); four later attempts to export a second
-7.2 GB image stall at `exporting layers` with the builder idle, the last of them to an
-OCI layout rather than to the image store, so the store is not the cause. A cheaper
-experiment answers the layer question without that export: two builds of a Dockerfile
-whose only step is `COPY docker/archives/` differ at that layer
-(`sha256:32c1c1b8...`/`sha256:45f9da10...`), and the two tars differ only in the mtimes of
-the directories Docker creates. The archive's `COPY` is therefore a layer no normalisation
-reaches, and the suite image cannot have one layer list until it moves to a
-`RUN --mount=type=bind` (recorded, not done, in `docs/offline-builds.md`). The cross-build
-tie a report cites is the archive digest, which is a property of the inputs, and not a
-layer comparison that cannot be run to completion here.
+**The suite image's layers, measured (2026-12-07).** As the Dockerfile was first written
+the suite image's own layer was neither measured nor reproducible. One `--no-cache` build
+produced seven layers — the base's two (`sha256:60622903...`, `sha256:ddb4aa62...`), then
+the suite's own `sha256:0959f2fd...`, `sha256:b8222f3a...`, `sha256:9989e108...`,
+`sha256:04d816ed...` and the empty diff, with config `sha256:e2c3987c...` and 7,254,825,958
+bytes — and four attempts to export a second 7.2 GB image stalled at `exporting layers`
+with the builder idle, the last of them to an OCI layout rather than the image store, so
+the store was not the cause. A cheaper experiment answered the layer question without that
+export: two builds of a Dockerfile whose only step is `COPY docker/archives/` differ at
+that layer (`sha256:32c1c1b8...`/`sha256:45f9da10...`), and the two tars differ only in the
+mtimes of the directories Docker creates. A `COPY` is therefore a layer no later step can
+normalise, so the archive is now bind-mounted and the extraction, the tool checks and the
+mtime rewrite share one `RUN`. The suite built twice over one fresh base then gave one
+list — `sha256:60622903...`, `sha256:614f4a96...`, `sha256:b2843921...`, `sha256:aca937f8...`,
+`sha256:5f70bf18...` (empty) at 3,873,853,706 bytes — which is what `docker/layers.lock`
+records, with the two base layers exempted by `base_layers: 2` because a base rebuilt from
+Debian's archive moves them. The cross-build tie a report cites is the archive digest, a
+property of the inputs; the layer list is what a rebuild promises, and it is now measured
+rather than argued.
 
 ### Reproducing the 10,000-trace mutant control
 
