@@ -15,8 +15,8 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from tools.check_image_reproducible import key_for, main
 
@@ -83,7 +83,7 @@ class TestImageReproducible(unittest.TestCase):
             env["FAKE_INSPECT_FAILS"] = "1"
         argv = [str(self.dockerfile), "--context", str(self.root), *extra]
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(
+        with unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(
             out
         ), contextlib.redirect_stderr(err):
             code = main(argv)

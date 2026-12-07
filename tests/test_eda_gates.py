@@ -7,8 +7,8 @@ import contextlib
 import io
 import sys
 import unittest
+import unittest.mock
 from types import SimpleNamespace
-from unittest import mock
 
 from tools import eda_gates
 
@@ -32,7 +32,7 @@ class TestGateList(unittest.TestCase):
 
     def test_a_dry_run_prints_the_gates_and_runs_nothing(self) -> None:
         output = io.StringIO()
-        with mock.patch("tools.eda_gates.subprocess.run") as run, \
+        with unittest.mock.patch("tools.eda_gates.subprocess.run") as run, \
                 contextlib.redirect_stdout(output):
             self.assertEqual(eda_gates.main(["--dry-run"]), 0)
         run.assert_not_called()
@@ -44,7 +44,7 @@ class TestGateList(unittest.TestCase):
             SimpleNamespace(returncode=7),
             SimpleNamespace(returncode=0),
         ])
-        with mock.patch(
+        with unittest.mock.patch(
             "tools.eda_gates.subprocess.run",
             side_effect=lambda *args, **kwargs: next(results),
         ) as run, contextlib.redirect_stdout(io.StringIO()), \
@@ -53,7 +53,7 @@ class TestGateList(unittest.TestCase):
         self.assertEqual(run.call_count, 2, "the third gate never ran")
 
     def test_every_gate_runs_from_the_repository_root(self) -> None:
-        with mock.patch(
+        with unittest.mock.patch(
             "tools.eda_gates.subprocess.run",
             return_value=SimpleNamespace(returncode=0),
         ) as run, contextlib.redirect_stdout(io.StringIO()):
@@ -65,7 +65,7 @@ class TestGateList(unittest.TestCase):
 
     def test_an_unknown_argument_runs_nothing(self) -> None:
         stderr = io.StringIO()
-        with mock.patch("tools.eda_gates.subprocess.run") as run, \
+        with unittest.mock.patch("tools.eda_gates.subprocess.run") as run, \
                 contextlib.redirect_stderr(stderr):
             self.assertEqual(eda_gates.main(["--all"]), 2)
         run.assert_not_called()
