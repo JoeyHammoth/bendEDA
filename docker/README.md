@@ -56,6 +56,9 @@ matrix cell writes those facts to `environment.json` beside its score:
 The three digests in `docker/versions.lock` (`offline_bases`) are also the `FROM` lines,
 so the lock cannot drift from what the build asks for. CI pulls those digests before an
 offline build; the build itself then resolves them from the local store.
+`python tools/check_base_pins.py` is what keeps the two statements one fact: it fails on
+a `FROM` digest the lock does not record, a tag where an external base belongs, and a
+lock entry no Dockerfile uses any more.
 
 A local build on 2026-11-25 resolved to `sha256:c58a8810…` (346,138,690 bytes), after
 `bendeda/score.py`, `bendeda/replay.py` and `bendeda/matrix.py` changed; the smoke and

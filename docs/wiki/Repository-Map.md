@@ -11,7 +11,7 @@ bendeda/                               the harness
   oracle.py                            sealed-oracle archive, Merkle commitment, verification
   schemas/                             run, event, task, policy, provenance
 tests/                                 stdlib unittest; metric answers, BendBV gate, law-lint fixture set
-tools/                                 hygiene checkers (secrets, locked files, SPDX, whitespace, DCO, oracle absence, site, owned links)
+tools/                                 hygiene checkers (secrets, locked files, SPDX, whitespace, DCO, oracle absence, site, owned links, base pins)
 tasks/<tier>/<task>/                   task packages; see tasks/README.md; tasks/seq/B1_fifo is the first (draft)
 bv/                                    BendBV: U32 + mask(w) bit-vectors, with proofs
 docker/                                pinned build definitions; Dockerfiles only, no prebuilt images

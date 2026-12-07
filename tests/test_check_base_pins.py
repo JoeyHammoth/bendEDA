@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The lock is a record and the `FROM` lines are what a build reads; they must agree.
+
+Each case here is a way the two can drift: a digest bumped in one place only, a
+`FROM` that names a tag instead of a digest, a pin left in the lock after the
+Dockerfile stopped using it, and `ARG` indirection that resolves to something else.
+The last case runs the guard over this repository's own files, because a guard that
+only ever sees fixtures is a guard that never reads what it protects.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.check_base_pins import main
+
+DEBIAN = "sha256:" + "a" * 64
+PYTHON = "sha256:" + "b" * 64
+OTHER = "sha256:" + "c" * 64
+
+LOCK = f"""
+bend:
+  release: "2.0.40"
+
+offline_bases:
+  # The digests below are also the FROM lines.
+  debian: "debian:bookworm-slim@{DEBIAN}"
+  python: "python:3.12-slim-bookworm@{PYTHON}"
+
+python:
+  required: ">=3.12"
+"""
+
+
+class TestBasePins(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "docker").mkdir()
+        self.lock = self.root / "docker" / "versions.lock"
+        self.lock.write_text(LOCK, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def dockerfile(self, name: str, body: str) -> Path:
+        path = self.root / "docker" / name
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def guard(self, *paths: Path) -> tuple[int, str, str]:
+        argv = ["--lock", str(self.lock), *(str(p) for p in paths)]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def guard_all(self) -> tuple[int, str, str]:
+        """The invocation CI uses: the lock and `docker/Dockerfile*` from the root."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main([])
+        return code, out.getvalue(), err.getvalue()
+
+    def both_pinned(self) -> list[Path]:
+        return [
+            self.dockerfile("Dockerfile.a", f"FROM debian:bookworm-slim@{DEBIAN}\nCMD [\"/bin/bash\"]\n"),
+            self.dockerfile("Dockerfile.b", f"FROM python:3.12-slim-bookworm@{PYTHON}\n"),
+        ]
+
+    def test_matching_pins_pass(self) -> None:
+        code, out, err = self.guard(*self.both_pinned())
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("2 pinned base(s) match", out)
+
+    def test_a_digest_bumped_in_the_lock_only_is_refused(self) -> None:
+        paths = self.both_pinned()
+        paths[0].write_text(f"FROM debian:bookworm-slim@{OTHER}\n", encoding="utf-8")
+        code, _, err = self.guard(*paths)
+        self.assertEqual(code, 1)
+        self.assertIn("disagrees with offline_bases.debian", err)
+        self.assertIn(DEBIAN, err)
+
+    def test_a_tag_where_a_digest_belongs_is_refused(self) -> None:
+        paths = self.both_pinned()
+        paths[1].write_text("FROM python:3.12-slim-bookworm\n", encoding="utf-8")
+        code, _, err = self.guard(*paths)
+        self.assertEqual(code, 1)
+        self.assertIn("names a tag, not a digest", err)
+
+    def test_a_pin_no_dockerfile_uses_is_refused(self) -> None:
+        self.dockerfile("Dockerfile.a", f"FROM debian:bookworm-slim@{DEBIAN}\n")
+        code, _, err = self.guard_all()
+        self.assertEqual(code, 1)
+        self.assertIn("offline_bases.python", err)
+        self.assertIn("is no Dockerfile's FROM", err)
+
+    def test_digest_recorded_nowhere_is_refused(self) -> None:
+        only = self.dockerfile("Dockerfile.a", f"FROM rust:1.80-slim@{OTHER}\n")
+        code, _, err = self.guard(only)
+        self.assertEqual(code, 1)
+        self.assertIn("pins a digest", err)
+        self.assertIn("does not record", err)
+
+    def test_arg_indirection_is_resolved_and_checked(self) -> None:
+        path = self.dockerfile(
+            "Dockerfile.arg",
+            "ARG DEBIAN_IMAGE=" + f"debian:bookworm-slim@{DEBIAN}\n"
+            "FROM ${DEBIAN_IMAGE}\n"
+            f"FROM python:3.12-slim-bookworm@{PYTHON} AS tools\n",
+        )
+        code, out, err = self.guard(path)
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("2 pinned base(s) match", out)
+
+    def test_arg_indirection_to_the_wrong_digest_is_refused(self) -> None:
+        path = self.dockerfile(
+            "Dockerfile.arg",
+            "ARG DEBIAN_IMAGE=" + f"debian:bookworm-slim@{OTHER}\n"
+            "FROM ${DEBIAN_IMAGE}\n"
+            f"FROM python:3.12-slim-bookworm@{PYTHON}\n",
+        )
+        code, _, err = self.guard(path)
+        self.assertEqual(code, 1)
+        self.assertIn("disagrees with offline_bases.debian", err)
+
+    def test_an_arg_with_no_default_cannot_be_checked(self) -> None:
+        path = self.dockerfile(
+            "Dockerfile.arg",
+            "ARG DEBIAN_IMAGE\n"
+            "FROM ${DEBIAN_IMAGE}\n"
+            f"FROM python:3.12-slim-bookworm@{PYTHON}\n",
+        )
+        code, _, err = self.guard(path)
+        self.assertEqual(code, 1)
+        self.assertIn("names a variable with no ARG default", err)
+
+    def test_a_local_prerequisite_may_be_a_tag(self) -> None:
+        path = self.dockerfile(
+            "Dockerfile.local",
+            "ARG OSS_CAD_BASE=bendeda/oss-cad-base:2026-11-20\n"
+            "FROM ${OSS_CAD_BASE}\n"
+            f"FROM debian:bookworm-slim@{DEBIAN}\n"
+            f"FROM python:3.12-slim-bookworm@{PYTHON}\n",
+        )
+        code, out, err = self.guard(path)
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("1 local prerequisite(s)", out)
+
+    def test_an_empty_pin_block_is_not_a_pass(self) -> None:
+        self.lock.write_text("offline_bases:\n\npython:\n  required: \">=3.12\"\n", encoding="utf-8")
+        code, _, err = self.guard(*self.both_pinned())
+        self.assertEqual(code, 1)
+        self.assertIn("no offline_bases block", err)
+
+    def test_this_repositorys_dockerfiles_agree_with_its_lock(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main([])
+        self.assertEqual(code, 0, msg=err.getvalue())
+        self.assertIn("4 pinned base(s) match", out.getvalue())
+        self.assertIn("1 local prerequisite(s)", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

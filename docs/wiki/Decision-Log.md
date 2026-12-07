@@ -4,6 +4,32 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - The lock and the `FROM` lines are checked against each other
+
+**Decided:** `tools/check_base_pins.py` fails when a Dockerfile's digest-pinned `FROM`
+and `docker/versions.lock`'s `offline_bases` disagree, when an external base names a tag
+instead of a digest, when a `FROM` interpolates an `ARG` that has no default, and when a
+lock entry is no Dockerfile's `FROM` any more. It runs in the hygiene job, in
+`make hygiene` and as a `pre-commit` hook.
+
+**Why:** the previous decision made the pin and the build one fact by writing the digest
+into the `FROM` line, which left two documents that must be edited together and nothing
+that notices when only one changes. A digest bumped in the lock only leaves a record
+describing an image nobody builds; bumped in the Dockerfile only leaves a record saying
+the old image was used. Both builds succeed, so no other check sees either.
+
+**Cost:** a base bump is now three edits (Dockerfile, lock, the CI `docker pull` step)
+and the guard refuses the pull request until all three agree, which is the point. A
+`FROM bendeda/...` is exempt because a prerequisite this repository builds has no digest
+to compare; that is the one place the guard cannot speak, and it says so in its output.
+
+**Evidence:** 11 tests in `tests/test_check_base_pins.py`, including the case that runs
+the guard over this repository's own files (4 pinned bases, 1 local prerequisite). A
+real drift was checked by hand: substituting a zeroed digest in `docker/Dockerfile.bend`
+made it exit 1 naming the line and both digests, and restoring the file made it exit 0.
+
+---
+
 ## 2026-12-07 - The suite image's layer comparison was attempted, and is not claimed
 
 **Decided:** a second `--no-cache` build of `docker/Dockerfile.oss-cad` was attempted to

@@ -41,6 +41,15 @@ bend 2.0.40
 A tag-based `FROM` would have let the same command pull a newer Debian point release
 and produce a different image under the same tag. What is pinned is what runs.
 
+Two statements of one pin can still drift, so `tools/check_base_pins.py` reads them
+both and fails when they disagree: a `FROM` digest that is not the one `offline_bases`
+records, a `FROM` of an external image that names a tag instead of a digest, an `ARG`
+with no default behind a `FROM` (nothing to check offline), and a pin left in the lock
+after no Dockerfile uses it. A `FROM bendeda/...` is a prerequisite this repository
+builds, so a tag is what it has and the guard leaves it alone. It runs in the hygiene
+job and in `pre-commit`; `tests/test_check_base_pins.py` covers each drift path and
+runs the guard over this repository's own files.
+
 ### Harness
 
 ```console

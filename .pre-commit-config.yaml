@@ -29,6 +29,12 @@ repos:
         language: system
         pass_filenames: false
 
+      - id: base-pin-guard
+        name: Dockerfile bases match docker/versions.lock
+        entry: python tools/check_base_pins.py
+        language: system
+        pass_filenames: false
+
       - id: trailing-whitespace
         name: trailing whitespace
         entry: python tools/check_whitespace.py
