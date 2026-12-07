@@ -46,9 +46,12 @@ both and fails when they disagree: a `FROM` digest that is not the one `offline_
 records, a `FROM` of an external image that names a tag instead of a digest, an `ARG`
 with no default behind a `FROM` (nothing to check offline), and a pin left in the lock
 after no Dockerfile uses it. A `FROM bendeda/...` is a prerequisite this repository
-builds, so a tag is what it has and the guard leaves it alone. It runs in the hygiene
-job and in `pre-commit`; `tests/test_check_base_pins.py` covers each drift path and
-runs the guard over this repository's own files.
+builds, so a tag is what it has and the guard leaves it alone. The `docker pull` steps in
+CI are the third statement of the same pin, and they are checked the same way: a pull by
+tag, a pull of a digest the lock does not record, or a lock entry no workflow pulls all
+fail, because an offline build cannot pull and that step is the only way a base reaches
+the store. It runs in the hygiene job and in `pre-commit`; `tests/test_check_base_pins.py`
+covers each drift path and runs the guard over this repository's own files.
 
 ### Harness
 
@@ -78,10 +81,21 @@ $ docker run --rm bendeda/bend:2.0.40 version
 bend 2.0.40
 ```
 
-`docker/Dockerfile.bend` copies `docker/archives/` and prefers a staged archive:
-when it is present, the build runs no `curl`, installs no CA bundle and does no
-`apt-get`. The digest check runs on both paths, so a staged file is verified rather
-than trusted. `docker/archives/*.tar.gz` is gitignored; the directory keeps a README.
+`docker/Dockerfile.bend` mounts `docker/archives/` and prefers a staged archive: when it
+is present, the build runs no `curl`, installs no CA bundle and does no `apt-get`. The
+digest check runs on both paths, so a staged file is verified rather than trusted.
+`docker/archives/*.tar.gz` is gitignored; the directory keeps a README.
+
+**Reproducing it (2026-12-07).** Two `--no-cache` builds produced the same layers
+(`sha256:60622903...`, `sha256:8e42c239...`, `sha256:db7a96bb...` and the empty diff
+`sha256:5f70bf18...`), 249,715,124 bytes, and `bend 2.0.40` inside the result. The
+extraction layer's digest is the one the 36 MB probe in the suite section produced from the
+same archive, which is the cross-check that the layer is measuring the archive rather than
+the clock. Three changes got it there: the archive is bind-mounted instead of copied (a
+`COPY` layer is stamped with the build clock), the extraction and the mtime rewrite share
+the `RUN` (a layer's tar keeps the mtimes its files had when that step finished), and
+`/work` is made by the `useradd` `RUN` rather than by `WORKDIR`, which would have added a
+layer after the last normalisation.
 
 ### Why not a mirror on an internal Docker network
 
@@ -165,9 +179,13 @@ saw; the eleven other differing entries were the container runtime's own mounts
 
 **The suite image itself (2026-12-07).** One `--no-cache` build of
 `docker/Dockerfile.oss-cad` over the staged 754,324,403-byte archive completed with seven
-layers — the first is the toolchain base's `sha256:60622903...`, the suite's own
-`sha256:ddb4aa62...` — config `sha256:e2c3987c...` and 7,254,825,958 bytes unpacked, and
-`yosys 0.71+59` answers inside it. A second build's steps complete, but exporting a
+layers — the first two are the toolchain base's (`sha256:60622903...`,
+`sha256:ddb4aa62...`, which is what `docker image inspect` reports for
+`bendeda/oss-cad-base:2026-11-20`), then `sha256:0959f2fd...`, `sha256:b8222f3a...`,
+`sha256:9989e108...`, `sha256:04d816ed...` and the empty diff `sha256:5f70bf18...` —
+config `sha256:e2c3987c...`, 7,254,825,958 bytes unpacked, and `yosys 0.71+59` answers
+inside it. That list describes the *old* Dockerfile's shape, so the comparison still owed
+is two builds of the new one, not a diff against this list. A second build's steps complete, but exporting a
 second 7.2 GB image stalls at `exporting layers` with the builder at ~0 % CPU and no
 further writes: four times, the last of them with
 `--output type=oci,dest=…,tar=false`, which skips the image store and writes blobs into a
@@ -205,8 +223,9 @@ own two-build comparison is still unmeasured: its extract layer is 6.5 GB and th
 of a 7.2 GB image is what this host stalls on. The honest claim is narrower than the one
 this paragraph made before — the layer that could never match is gone and the pattern that
 replaces it is measured, not that a second suite layer list was read. A report still ties
-two runs by the archive digest, not by a layer comparison. `docker/Dockerfile.bend` keeps
-its `COPY`: 36 MB, no normalisation step, and no reproducibility claimed for that image.
+two runs by the archive digest, not by a layer comparison. `docker/Dockerfile.bend` was
+given the same shape separately, and its layer list is measured (see the Bend section
+above).
 
 The lock pins the archive, and the digest check enforces that; the Dockerfile pins the
 Debian input and the build clock. Publishing either image is still gated on criterion

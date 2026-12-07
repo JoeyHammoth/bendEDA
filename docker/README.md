@@ -33,9 +33,11 @@ matrix cell writes those facts to `environment.json` beside its score:
   build rather than the distribution's.
 - **The `bend` image also builds offline**, by staging the release archive in
   `docker/archives/` (gitignored) and building with `--network=none`; the pinned
-  sha256 is checked on both the staged and the downloaded path. The mirror route was
-  abandoned because BuildKit cannot be attached to a custom network — the error and
-  the reasoning are in `docs/offline-builds.md`.
+  sha256 is checked on both the staged and the downloaded path. The archive is
+  bind-mounted rather than copied, and two `--no-cache` builds then produce the same
+  layer list and 249,715,124 bytes (2026-12-07, `docs/offline-builds.md`). The mirror
+  route was abandoned because BuildKit cannot be attached to a custom network — the
+  error and the reasoning are in `docs/offline-builds.md`.
 - **`oss-cad` builds offline too, from two images.** `docker/Dockerfile.oss-cad-base`
   carries the apt packages (`g++`, `make`, `zlib`, `readline`) and is built once with a
   network; `docker/Dockerfile.oss-cad` starts from it and bind-mounts the 754 MB suite
@@ -58,7 +60,8 @@ The three digests in `docker/versions.lock` (`offline_bases`) are also the `FROM
 and the references CI pulls before an offline build, so the pin has three statements and
 one value. `python tools/check_base_pins.py` is what keeps them one fact: it fails on a
 `FROM` digest the lock does not record, a `docker pull` by tag or by another digest, a tag
-where an external base belongs, and a lock entry no Dockerfile uses any more. An offline
+where an external base belongs, a lock entry no Dockerfile uses any more, and a lock entry
+no workflow pulls at all. An offline
 build cannot pull, so that step is the only way the image reaches the store — which is why
 it is checked rather than assumed to agree.
 

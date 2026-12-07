@@ -41,6 +41,32 @@ gave `sha256:32c1c1b8...`, `sha256:cebb6c47...` and `sha256:45f9da10...`; `diff 
 
 ---
 
+## 2026-12-07 - The `bend` image has a measured, identical layer list
+
+**Decided:** `docker/Dockerfile.bend` gets the shape the suite image took: the archive is
+bind-mounted at `/archives`, the extraction and the mtime rewrite share one `RUN`, and
+`/work` is created by the `useradd` `RUN` instead of by `WORKDIR`.
+
+**Why:** the `COPY` layer was the same defect the suite image had, and the rewrite in a
+later step could not reach it. This image is small enough — a 36 MB archive — to build
+twice on the development host, so the fix is measured rather than argued: two `--no-cache`
+builds gave `60622903...`, `8e42c239...`, `db7a96bb...` and the empty diff `5f70bf18...`,
+249,715,124 bytes, and `bend 2.0.40` answers inside the result. The extraction layer's
+digest is also the one the 36 MB suite probe produced from the same archive, so what is
+being measured is the archive and not the clock.
+
+**Cost:** a `WORKDIR` after the last normalising `RUN` would add a layer stamped with the
+build clock, which is why `/work` moved into the `useradd` `RUN`; the directory is now
+created owned by `bend` rather than by root. The networked path (no staged archive) still
+installs `ca-certificates` and `curl` and is not reproducible — apt's log bodies carry
+timestamps — and only the offline path is claimed.
+
+**Evidence:** `.bend-cache/repro6/`, two `--no-cache --network=none` builds, 2026-12-07,
+Docker 29.9.3; the `bend-image` job on this pull request builds the changed Dockerfile and
+runs the trace gate through it.
+
+---
+
 ## 2026-12-07 - The suite image's `COPY` was half the reason its layers differed
 
 **Decided:** `docker/Dockerfile.oss-cad` bind-mounts `docker/archives` at `/archives`
@@ -65,7 +91,8 @@ that failure is where the prune came from. The image loses the archive's 754 MB 
 build reads it from the context rather than copying it to `/tmp` first. The suite image's
 own two-build comparison is still owed — the shape is measured at 36 MB, not at 6.5 GB, and
 the export of a second 7.2 GB image is what this host stalls on. `docker/Dockerfile.bend`
-keeps its `COPY`: 36 MB, no normalisation step, no reproducibility claimed for that image.
+kept its `COPY` at that point; it has since been given the same shape, and its layer list
+is measured (entry above).
 
 **Evidence:** the three probe pairs in `.bend-cache/` on the development host (Docker
 29.9.3), 2026-12-07; `docker build --check` reports no warnings for either Dockerfile; the
@@ -78,7 +105,8 @@ runs the Yosys fixture, a real SymbiYosys BMC and the Verilator comparator.
 
 **Decided:** `tools/check_base_pins.py` also reads every `docker pull` in
 `.github/workflows/*.yml` and fails when it names a tag, a digest the lock does not
-record, or a digest the lock records differently.
+record, or a digest the lock records differently — and, in a whole-set run, when a lock
+entry is pulled by no workflow at all.
 
 **Why:** the entry below made the pin and the build one fact by naming the digest in the
 `FROM` line and pulling that digest in CI, which left a third document to edit with the
@@ -92,10 +120,15 @@ The workflow scan runs when the guard is given no Dockerfiles, which is how CI,
 `make hygiene` and `pre-commit` call it; naming Dockerfiles asks about those files, so
 `--workflows` is what reads a workflow on the side.
 
-**Evidence:** 17 tests in `tests/test_check_base_pins.py`, six of them new for the pull
+**Also:** the check has an other end. A pin the lock records and a `FROM` names, with no
+workflow pulling it, is a base the offline build cannot find in its store, so the whole-set
+run refuses that too. It needs a workflow to look at, so a tree with none, or a run that
+names one Dockerfile, does not trigger it.
+
+**Evidence:** 18 tests in `tests/test_check_base_pins.py`, seven of them new for the pull
 path (a matching pull, another digest, a tag, an unrecorded base, a commented-out pull, a
-missing file). The repository case now asserts `3 CI pull(s) match` beside the four pinned
-bases and the one local prerequisite.
+missing file, and a pin no workflow pulls). The repository case asserts `3 CI pull(s)
+match` beside the four pinned bases and the one local prerequisite.
 
 ---
 

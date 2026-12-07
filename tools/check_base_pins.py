@@ -21,7 +21,12 @@ The rules:
   pull, so the pull step is the only place the image enters the local store and a pull
   by tag or by another digest makes the build resolve something no file pins;
 - every `offline_bases` entry must be a `FROM` in some Dockerfile, so a pin cannot
-  rot in the lock after the Dockerfile stops using it.
+  rot in the lock after the Dockerfile stops using it;
+- every `offline_bases` entry must also be pulled by some workflow that was scanned, for
+  the same reason from the other side: a pin listed in the lock and named in a `FROM`,
+  with no step putting it in the store, is a build that fails or, worse, resolves a stale
+  image. The rule needs a workflow to look at, so a tree with none, or a run that names
+  Dockerfiles only, does not trigger it.
 
 `ARG` indirection is resolved from the `ARG` default (`ARG BASE=debian:...` then
 `FROM ${BASE}`), because that is how the two offline Dockerfiles name their bases.
@@ -256,13 +261,17 @@ def main(argv: list[str] | None = None) -> int:
     # store. A pull by tag, or by a digest the lock does not record, is the build using
     # an image no file describes — and it looks exactly like success.
     pulled = 0
+    pulled_repos: set[str] = set()
+    scanned = 0
     for path in workflow_paths(args.workflows, args.dockerfiles):
         if not path.exists():
             problems.append(f"{path}: not found")
             continue
+        scanned += 1
         for pull in pull_lines(path):
             if compare(pull, recorded, args.lock, problems, "the pull"):
                 pulled += 1
+                pulled_repos.add(split_ref(pull.ref)[0])
 
     # Only when the whole set was scanned: a caller who named one Dockerfile asked about
     # that file, and every other base would look like a pin the tree has dropped.
@@ -273,6 +282,15 @@ def main(argv: list[str] | None = None) -> int:
                 problems.append(
                     f"{args.lock}: offline_bases.{name} ({ref}) is no Dockerfile's FROM"
                 )
+        # A pin no workflow pulls is the same kind of rot from the other end: the lock and
+        # the `FROM` agree, and the store the offline build reads was never told.
+        if scanned:
+            for name, ref in locked.items():
+                repo, _ = split_ref(ref)
+                if repo not in pulled_repos:
+                    problems.append(
+                        f"{args.lock}: offline_bases.{name} ({ref}) is no workflow's docker pull"
+                    )
 
     if problems:
         print(

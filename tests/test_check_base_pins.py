@@ -218,6 +218,22 @@ class TestBasePins(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no-such-workflow.yml: not found", err)
 
+    def test_a_lock_entry_no_workflow_pulls_is_refused(self) -> None:
+        # A pin the lock records and a `FROM` names, with no step putting it in the store
+        # the offline build reads. The coverage rule needs the whole set, so this is the
+        # invocation CI uses: the default workflow glob under the root it is run from.
+        self.both_pinned()
+        workflows = self.root / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text(
+            f"jobs:\n  build:\n    steps:\n      - run: docker pull debian:bookworm-slim@{DEBIAN}\n",
+            encoding="utf-8",
+        )
+        code, _, err = self.guard_all()
+        self.assertEqual(code, 1)
+        self.assertIn("offline_bases.python", err)
+        self.assertIn("is no workflow's docker pull", err)
+
     def test_an_empty_pin_block_is_not_a_pass(self) -> None:
         self.lock.write_text("offline_bases:\n\npython:\n  required: \">=3.12\"\n", encoding="utf-8")
         code, _, err = self.guard(*self.both_pinned())
