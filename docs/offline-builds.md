@@ -154,6 +154,20 @@ both filesystems and hashing all 9,435 entries located one content difference,
 saw; the eleven other differing entries were the container runtime's own mounts
 (`/etc/hosts`, `/dev`, `.dockerenv`), which are not in any image layer.
 
+**The suite image itself (2026-12-07).** One `--no-cache` build of
+`docker/Dockerfile.oss-cad` over the staged 754,324,403-byte archive completed with seven
+layers — the first is the toolchain base's `sha256:60622903...`, the suite's own
+`sha256:ddb4aa62...` — config `sha256:e2c3987c...` and 7,254,825,958 bytes unpacked, and
+`yosys 0.71+59` answers inside it. A second build's steps completed as well, but Docker
+Desktop on Windows stalls exporting a second 7.2 GB image to the image store: the build
+stops at `exporting layers` with the builder at ~0 % CPU and no further writes to the
+virtual disk. That happened three times, including after a daemon restart and after the
+first image was removed, while a 116 MB probe image exports in 3.6 s on the same daemon
+— so the stall is the size of the export, not a dead daemon. No second layer list was
+obtained. The suite's own layer is therefore **not** claimed reproducible here: what is
+measured is the toolchain base above, and the cross-build tie a report cites is the
+archive digest, not a layer comparison.
+
 The lock pins the archive, and the digest check enforces that; the Dockerfile pins the
 Debian input and the build clock. Publishing either image is still gated on criterion
 3's GPL/LGPL notice review — building one locally, with the packages named in

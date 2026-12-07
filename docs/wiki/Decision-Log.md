@@ -4,6 +4,35 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - The suite image's layer comparison was attempted, and is not claimed
+
+**Decided:** a second `--no-cache` build of `docker/Dockerfile.oss-cad` was attempted to
+settle the claim the archive-marker entry left open. One build produced seven layers
+(suite layer `sha256:ddb4aa62...`, config `sha256:e2c3987c...`, 7,254,825,958 bytes) and
+`yosys 0.71+59` inside it; the second build's steps completed but the export to the
+Docker image store stalls at `exporting layers`, and no second layer list was obtained.
+The lock and the design note now say so instead of implying a measurement exists.
+
+**Why:** the previous entry's cost paragraph said the suite image "was built once in
+this change, not twice, so its own layer is argued from the fixed archive and the same
+normalisation rather than measured the same way". Building it twice was the right thing
+to try; reporting a comparison from a build that never finished exporting would be worse
+than the limitation it was meant to remove.
+
+**Cost:** the suite's reproducibility is still argued, not measured, and this entry is
+the record of why. It is a property of this host (Docker Desktop on Windows, Docker
+29.9.3), not of the Dockerfile: a 116 MB image exports in 3.6 s on the same daemon, so
+the stall tracks the 7.2 GB export. The second build's steps completed, which shows the
+build does not fail on its own, but a layer digest is what would settle equality and
+that digest was never read.
+
+**Evidence:** three attempts (01:04, 01:40, 02:20 UTC on 2026-12-07), the last after a
+daemon restart and after `docker rmi bendeda/oss-cad:repro-a`, all stopping at the same
+line with the builder at ~0 % CPU and the virtual disk's free space static. The first
+build's layer list is in `docs/offline-builds.md`.
+
+---
+
 ## 2026-12-07 - The base images are pinned where they are used, not only where they are recorded
 
 **Decided:** `docker/Dockerfile.bend` names

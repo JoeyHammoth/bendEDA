@@ -375,6 +375,15 @@ same 518,079,933-byte size. Their ids still differ (`0a8a9cf5...`, `d98e8ecc...`
 because the id covers the build's creation time; `docs/offline-builds.md` records the
 measurement and the one file that used to differ inside the layer.
 
+The suite image's own layer was attempted and not obtained. One `--no-cache` build
+produced seven layers (suite layer `sha256:ddb4aa62...`, config `sha256:e2c3987c...`,
+7,254,825,958 bytes); a second build's steps completed, but Docker Desktop on Windows
+stalls exporting a second 7.2 GB image to the image store at `exporting layers` with
+the builder idle, three times, including after a daemon restart. A 116 MB probe image
+exported in 3.6 s, so the limit is the size of the export. The cross-build tie a report
+cites is therefore the archive digest, which is a property of the inputs, and not a
+layer comparison that was never run to completion.
+
 ### Reproducing the 10,000-trace mutant control
 
 The same pair is what the `tf-control` workflow runs on demand: dispatch it, and the
