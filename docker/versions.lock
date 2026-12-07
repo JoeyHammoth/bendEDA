@@ -23,10 +23,11 @@ bend:
     bun: "1.4.5"
   # Two --no-cache builds (2026-12-07) of docker/Dockerfile.bend gave the same layers and
   # 249,715,124 bytes: the archive is bind-mounted, and the mtime rewrite is in the same
-  # RUN as the extraction (docs/offline-builds.md). `make reproduce-images` repeats the
-  # comparison; the list below is what it should print as identical.
+  # RUN as the extraction (docs/offline-builds.md). The full list is "60622903..., 8e42c239...,
+  # db7a96bb..., 5f70bf18... (empty)" at 249,715,124 bytes, recorded in docker/layers.lock,
+  # keyed by Dockerfile; `make reproduce-images` builds twice and checks both the pair and
+  # that record.
   image_reproducible: "yes, two --no-cache builds agree"
-  layers: "60622903..., 8e42c239..., db7a96bb..., 5f70bf18... (empty); 249,715,124 bytes"
   # Recorded, not used in this phase (see Appendix K, R-05).
   verdict_available: false
   verdict_evidence: "measured 2026-11-23: `bend <file> --verdict` exits 3 with 'the kernel did not build (lean: Executable not found in $PATH); --verdict needs Lean v4.34.0'. The flag exists; the toolchain does not, in this image or the pinned image. See docs/research/2026-11-23-checker-canary.md."
@@ -59,13 +60,14 @@ oss-cad-suite:
   # bind mount and the extraction-plus-rewrite RUN are what removed the difference.
   # The exports finished at that size (553.0s and 601.5s), where four attempts at the 7.2 GB
   # shape stalled; a 516 MB export takes 105.9s and a 116 MB probe 3.6s.
-  layers: "60622903..., ddb4aa62... (the base's two), 18fa5ec1..., aca937f8..., 5f70bf18... (empty); 3,894,190,659 bytes"
-  # The seven layers the Dockerfile before the mount produced, kept as the baseline it was
-  # recorded to be. Its first two are the base's; its last is the empty diff.
-  first_build_layers: "2026-12-07: 60622903..., ddb4aa62..., 0959f2fd..., b8222f3a..., 9989e108..., 04d816ed..., 5f70bf18... (empty); config e2c3987c..., 7,254,825,958 bytes"
+  # The five layers - 60622903..., ddb4aa62... (the base's two), 18fa5ec1..., aca937f8...,
+  # 5f70bf18... (empty) - are recorded in docker/layers.lock, and so is the seven-layer shape
+  # the COPY version produced (its first two are the base's; its last is the empty diff, and
+  # it came with config e2c3987c...), under `superseded`: a baseline deleted once it is beaten
+  # cannot show what changed.
   # A report ties two suite builds by the archive digest: the id still differs between builds
   # because it covers the config, and the config carries the creation time.
-  reproducible: "yes, measured 2026-12-07: two --no-cache builds gave identical layer lists (see `layers`)"
+  reproducible: "yes, measured 2026-12-07: two --no-cache builds gave identical layer lists (docker/layers.lock)"
 
 node:
   required: ">=20"

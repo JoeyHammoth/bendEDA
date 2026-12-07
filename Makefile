@@ -15,7 +15,7 @@ help:
 	@echo "make site-check  structural checks on the GitHub Pages site"
 	@echo "make vectors     compile the fixture and run the L1 trace gate (needs bun)"
 	@echo "make eda-gates   the three gates the tools runner runs (needs bun and Docker)"
-	@echo "make reproduce-images  build the bend image twice and compare its layer lists"
+	@echo "make reproduce-images  build the bend image twice, compare its layers and docker/layers.lock"
 	@echo "make all         test + hygiene + validate + site-check"
 
 install:
@@ -53,7 +53,8 @@ eda-gates: bend-fetch
 # than claiming a pass. Staging first: docker/archives/README.md has the digest-checked
 # download.
 reproduce-images:
-	$(PY) tools/check_image_reproducible.py docker/Dockerfile.bend --tag bendeda/reproduce-check-bend
+	$(PY) tools/check_image_reproducible.py docker/Dockerfile.bend --tag bendeda/reproduce-check-bend \
+		--baseline docker/layers.lock
 
 vectors: bend-fetch
 	$(PY) -m bendeda conformance compile 		--model experiments/fixtures/toy_counter/model.bend --out .bend-cache/out/model.mjs

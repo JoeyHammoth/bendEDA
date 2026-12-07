@@ -4,6 +4,37 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-07 - The recorded layer lists are one file the check can fail on
+
+**Decided:** the layer lists measured earlier are recorded in `docker/layers.lock`, one record
+per Dockerfile, and `tools/check_image_reproducible.py` reads and writes that file: `--baseline
+docker/layers.lock` compares a fresh pair of builds against the record, and `--write-baseline`
+rewrites it, refusing to do so unless the two builds already agree. `make reproduce-images` now
+passes the baseline, so it answers both questions. `docker/versions.lock` keeps the claims and
+the reasoning but no longer holds the lists themselves.
+
+**Why:** the lists had been typed into `versions.lock` as prose — `layers:` and
+`first_build_layers:` with truncated digests — which nothing could compare a build against. A
+Dockerfile edit could therefore re-baseline itself and still read as reproducible, and the only
+way to notice was to read a 64-hex-digit list by eye. The check could already tell whether two
+builds agreed; it could not tell whether they agreed with what was measured before. `size` is
+recorded but not compared, because it covers the config and the config carries the build time:
+the suite's two builds were 3,894,190,659 and 3,894,190,649 bytes with identical layers.
+
+**Cost:** a Dockerfile change that is meant to move a layer now fails the check until someone
+runs `--write-baseline` and says why in the commit, which is the point; two recorded lists can
+disagree while both look right, so the superseded shape lives under `superseded` in the same
+file rather than in a second place. The file is JSON because the tool has to write it as well as
+read it, so it carries a `note` key instead of the comment `versions.lock` can have.
+
+**Evidence:** the tool run against `docker/Dockerfile.bend` with `--baseline docker/layers.lock`
+match the four recorded layers at 249,715,124 bytes; 14 tests in
+`tests/test_check_image_reproducible.py` cover a matching baseline, a stale one, a size that
+moved, a missing record, an unreadable file, the write-then-compare round trip, a differing pair
+that must not write, and records the write does not own.
+
+---
+
 ## 2026-12-07 - The export stall is not the image store, and the suite layer cannot match
 
 **Superseded (same day) on the layer claim:** the `RUN` layers did *not* normalise the
@@ -55,16 +86,15 @@ size the export works: 553.0 s and 601.5 s. The "still owed" clause had therefor
 and leaving it in the lock would now claim less than the evidence supports — the same kind
 of error as claiming more.
 
-**Cost:** the layer digests are in `docker/versions.lock` under `oss-cad-suite.layers`, so a
-Dockerfile change shows as a different list instead of a silent rebuild, and they have to be
-updated with it. The image id still differs between builds (it covers the config, which
-carries the creation time), so a report keeps tying runs by the archive digest. The old
-shape's seven layers stay recorded as `first_build_layers`, since a baseline that is deleted
-once it is beaten cannot show what changed.
+**Cost:** the layer digests are in `docker/layers.lock`, so a Dockerfile change shows as a
+different list instead of a silent rebuild, and they have to be updated with it. The image id still differs between builds (it covers the config, which
+carries the creation time), so a report keeps tying runs by the archive digest. The old shape's seven layers stay recorded, under `superseded` in `docker/layers.lock`, since a
+baseline that is deleted once it is beaten cannot show what changed.
 
 **Evidence:** `.bend-cache/mountcheck/` and `.bend-cache/mountcheck-b/` on the development
-host (Docker 29.9.3), 2026-12-07; the images are `bendeda/oss-cad:mount-check` and
-`:mount-check-b` in the local store.
+host (Docker 29.9.3), 2026-12-07; the images were `bendeda/oss-cad:mount-check` and
+`:mount-check-b` in the local store, since removed — their lists were read into
+`docker/layers.lock` first, and the record is what a later build is compared against.
 
 ---
 

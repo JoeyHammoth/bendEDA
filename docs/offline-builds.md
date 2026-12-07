@@ -252,3 +252,13 @@ the lists are identical, `1` names the layer that differs with both digests, and
 it could not measure — no daemon, no Dockerfile, or a build that failed. `make
 reproduce-images` runs it for the Bend image, the one small enough to build twice here;
 the suite image is meant for a host where a 6.5 GB build finishes.
+
+`--baseline docker/layers.lock` adds a second question to the two builds: does the result
+still match the list that was measured before? Two builds agreeing only says the Dockerfile
+is deterministic today, and a change that quietly re-baselined itself would pass that. The
+record is keyed by Dockerfile and holds `layers` (the pass condition) and `size`, which is
+printed but not compared because it covers the config, which carries the build time — the
+suite's two builds were 3,894,190,659 and 3,894,190,649 bytes with identical layers.
+`--write-baseline` writes a new record, and only after the two builds agree. The suite's
+five layers and the seven the `COPY` shape produced (under `superseded`) are in the same
+file.

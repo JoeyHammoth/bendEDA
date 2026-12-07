@@ -1,0 +1,43 @@
+{
+  "note": "Layer lists measured on 2026-12-07, one record per Dockerfile, compared by `python tools/check_image_reproducible.py --baseline docker/layers.lock` and written by --write-baseline. Only `layers` is a pass condition: `size` covers the config, which carries the build time, so two builds of one layer list can differ in it by a few bytes. `superseded` is history the check does not read - the shape a Dockerfile had before a change, kept because a baseline deleted once it is beaten cannot show what changed.",
+  "images": {
+    "docker/Dockerfile.bend": {
+      "layers": [
+        "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
+        "sha256:8e42c23905b94904473f812ea65f35a425e8d4d8418c6d3bfb8d0bccf9950ad0",
+        "sha256:db7a96bb8b56d46f7df441d77fa0966bf6908367b50ee15e3eb51230fa74e527",
+        "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      ],
+      "size": 249715124,
+      "measured": "2026-12-07"
+    },
+    "docker/Dockerfile.oss-cad": {
+      "layers": [
+        "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
+        "sha256:ddb4aa6218f37371f9999bebca963e7313cd6ff8d6bad6665e37a335696de939",
+        "sha256:18fa5ec17bebbf55fd0989873c42d0b16a12a8a65d64cca9c070d5c85a5008c8",
+        "sha256:aca937f8bee40cc1d28a2853349f86c8c5f62bac2fd555dbb7bf4fa048be3a5f",
+        "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      ],
+      "size": 3894190659,
+      "measured": "2026-12-07"
+    }
+  },
+  "superseded": {
+    "docker/Dockerfile.oss-cad, COPY of the archive": {
+      "layers": [
+        "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
+        "sha256:ddb4aa6218f37371f9999bebca963e7313cd6ff8d6bad6665e37a335696de939",
+        "sha256:0959f2fdc082b1dd907b2312c9707a3ab60ea454f04e5c931d336a2956529633",
+        "sha256:b8222f3a087140d3f2996aeea97cfd7c28ab4ce65e2068d2004236f1ec247979",
+        "sha256:9989e108bb06c84f4c5b6add6bc65784e7a55108da11abf060b1d5f011c2723f",
+        "sha256:04d816edbc264b7b1d8eabb7dbfeacf59e76b966872582bbaeadd36dc6d11482",
+        "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      ],
+      "config": "sha256:e2c3987cfa483bf7c1b16754cbea2b898bb17412242c8c925491114f1590e223",
+      "size": 7254825958,
+      "measured": "2026-12-07",
+      "note": "One build, so not a reproducibility result: the COPY layer carries the archive's mtimes and no later step can normalise it. A second build stopped at `exporting layers`. Kept as the before-picture."
+    }
+  }
+}
