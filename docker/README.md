@@ -102,8 +102,10 @@ job checks the suite image it has just built the same way, with `--image`: that 
 `base_layers: 2`, because the first two layers are the toolchain base's and the base is
 rebuilt from Debian's archive on every run. A beaten list is kept under `superseded` in
 that file rather than deleted, and `python tools/check_layer_citations.py .` (part of `make
-hygiene`) fails when a document quotes one of those digests or sizes with nothing to say it
-moved.
+hygiene`) fails when a sentence in a document quotes one of those digests or sizes with
+nothing beside it to say it moved. The marker has to sit in the citation's own sentence - a
+date in its heading or in a bold lead-in counts - and a sentence that lists a live digest
+alongside a superseded one needs the date, since a tense word cannot say which half moved.
 
 ## Rules
 

@@ -13,12 +13,27 @@ measurement was "still owed" after it had been taken, and a Dockerfile comment i
 size was a property of the layer set. None of those is a broken link or a wrong number; each
 is a stale value still wearing the present tense.
 
-So the rule here is narrow on purpose: a paragraph that cites a digest or size the lock keeps
-only under `superseded` must also mark it as historical — a date (2026-11-24), or one of
+So the rule is narrow on purpose: a sentence that cites a digest or size the lock keeps only
+under `superseded` must also mark it as historical — a date (2026-11-24), or one of
 *superseded, before, earlier, previous, formerly, former, old, no longer, was, were, had*.
-The marker is a coarse signal. A paragraph can contain "was" for its own reasons and pass
-while still misleading a reader; what the guard makes impossible is quoting the dead shape
-with nothing at all to say it moved.
+
+The marker has to sit in the same sentence as the citation, not merely somewhere in the
+paragraph. That locality is the whole point, and the first version of this guard lacked it:
+a note that listed the 2026-11-24 base's apt layer among the suite's own was saved by the
+words "the *old* Dockerfile's shape" two sentences later, and a lock comment that listed a
+dead layer set beside the live one was saved by `superseded` at the end of the same sentence
+naming a different key. So a sentence that cites a live digest *and* a superseded one needs
+a date rather than a tense word: it reads as one image's layer list, and half of it moved. A
+date in the heading above the paragraph counts too, because `docs/wiki/Decision-Log.md` dates
+an entry by its heading and its log is history by construction - but a date elsewhere in the
+same block does not, because a lock file's comments are one block with no blank lines in it
+and a `2026-12-07` twenty lines above a dead layer list says nothing about that list.
+
+The marker is still a coarse signal. A sentence can contain "was" for its own reasons and
+pass while misleading a reader; what the guard makes impossible is quoting the dead shape
+with nothing at all to say it moved. A claim that carries no value by design — "the
+comparison is still owed", "two builds differ by a few bytes" — is outside what matching
+recorded numbers can catch, and those two sentences were this round's other drift.
 
 Digest citations are matched by prefix against the recorded lists, so an image id
 (`sha256:41aa2359...`) is not a layer citation even though it looks like one. Sizes are
@@ -47,6 +62,12 @@ SUFFIXES = {".md", ".lock"}
 # against the record below — the first is taken at face value.
 DIGEST = re.compile(r"(?:sha256:)?\b([0-9a-f]{8,64})\b")
 DATE = re.compile(r"\b(?:19|20)\d\d-\d\d-\d\d\b")
+HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
+# A sentence ends at a full stop, but not at the ellipsis that abbreviates a digest: every
+# `sha256:ddb4aa62...` would otherwise end one, and a date three words earlier would fall
+# outside the citation's sentence.
+SENTENCE = re.compile(r"(?<!\.\.)(?<=[.!?])\s+")
+LEAD_IN = re.compile(r"^(\*\*[^*]+\*\*)")
 PAST = re.compile(
     r"\b(?:superseded|before|earlier|previous(?:ly)?|former(?:ly)?|old|no\s+longer|"
     r"was|were|had)\b",
@@ -76,46 +97,71 @@ def load_record(path: Path) -> tuple[set[str], set[str], set[int], set[int]]:
     return live, gone - live, live_sizes, gone_sizes - live_sizes
 
 
-def paragraphs(text: str) -> list[tuple[int, str]]:
-    """Blank-line-delimited blocks, with the line the block starts on."""
-    blocks: list[tuple[int, str]] = []
+def paragraphs(text: str) -> list[tuple[int, str, str | None]]:
+    """Blank-line-delimited blocks, with the line each starts on and the date of the heading
+    above it, because a dated section is how a log says when its paragraph was measured."""
+    found: list[tuple[int, str, str | None]] = []
     start = 1
     current: list[str] = []
+    heading_date: str | None = None
     for number, line in enumerate(text.splitlines(), start=1):
+        if HEADING.match(line):
+            match = DATE.search(line)
+            heading_date = match.group(0) if match else None
         if line.strip():
             if not current:
                 start = number
             current.append(line)
         elif current:
-            blocks.append((start, "\n".join(current)))
+            found.append((start, "\n".join(current), heading_date))
             current = []
     if current:
-        blocks.append((start, "\n".join(current)))
-    return blocks
+        found.append((start, "\n".join(current), heading_date))
+    return found
 
 
 def stale_citations(
-    block: str, live: set[str], gone: set[str], live_sizes: set[int], gone_sizes: set[int]
+    block: str,
+    heading_date: str | None,
+    live: set[str],
+    gone: set[str],
+    live_sizes: set[int],
+    gone_sizes: set[int],
 ) -> list[str]:
-    """The superseded values this block quotes, without a historical marker beside them."""
+    """The superseded values this block quotes in a sentence that does not say they moved."""
     found: list[str] = []
-    for match in DIGEST.finditer(block):
-        token = match.group(1)
-        if len(token) < 8 or not all(c in "0123456789abcdef" for c in token):
+    sentences = SENTENCE.split(block)
+    # `**The suite image's layers, measured (2026-12-07).**` is a heading written inline, and
+    # prose dates a paragraph that way; it dates the block, not only its own sentence.
+    first_line = block.splitlines()[0].strip() if block.splitlines() else ""
+    lead = LEAD_IN.match(first_line)
+    lead_date = bool(lead and DATE.search(lead.group(1)))
+    for sentence in sentences:
+        cited_live: list[str] = []
+        cited_gone: list[str] = []
+        for match in DIGEST.finditer(sentence):
+            token = match.group(1)
+            if len(token) < 8 or not all(c in "0123456789abcdef" for c in token):
+                continue
+            if any(digest.startswith(token) for digest in live):
+                cited_live.append(token)
+            elif any(digest.startswith(token) for digest in gone):
+                cited_gone.append(token)
+        stale = [f"sha256:{token}" for token in cited_gone]
+        for size in sorted(gone_sizes):
+            for rendering in {f"{size:,}", str(size)}:
+                if rendering in sentence:
+                    stale.append(rendering)
+                    break
+        if not stale:
             continue
-        if any(digest.startswith(token) for digest in live):
+        if heading_date or lead_date or DATE.search(sentence):
             continue
-        if any(digest.startswith(token) for digest in gone):
-            found.append(f"sha256:{token}")
-    for size in sorted(gone_sizes):
-        for rendering in {f"{size:,}", str(size)}:
-            if rendering in block:
-                found.append(rendering)
-                break
-    if not found:
-        return []
-    if DATE.search(block) or PAST.search(block):
-        return []
+        # A sentence that carries a live digest beside the dead one reads as one layer
+        # list, so only a date can excuse it; a tense word cannot say which half moved.
+        if PAST.search(sentence) and not (cited_gone and cited_live):
+            continue
+        found.extend(stale)
     return found
 
 
@@ -155,8 +201,8 @@ def main(argv: list[str] | None = None) -> int:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        for line, block in paragraphs(text):
-            stale = stale_citations(block, live, gone, live_sizes, gone_sizes)
+        for line, block, heading_date in paragraphs(text):
+            stale = stale_citations(block, heading_date, live, gone, live_sizes, gone_sizes)
             if not stale:
                 continue
             citing += 1

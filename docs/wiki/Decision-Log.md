@@ -4,6 +4,42 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-08 - A marker has to sit with the citation it marks
+
+**Decided:** `tools/check_layer_citations.py` scopes the historical marker to the sentence
+that carries the citation, not to the paragraph. A date excuses a citation only in its own
+sentence, in the heading above the paragraph, or in a bold lead-in such as
+`**The suite image's layers, measured (2026-12-07).**`; a date elsewhere in the block does
+not, because a lock file's YAML comments are one block with no blank lines in it, so a
+`2026-12-07` twenty lines above a dead layer list says nothing about that list. A sentence
+that cites a live digest *and* a superseded one needs a date rather than a tense word: it
+reads as one image's layer list, and half of it moved.
+
+**Why:** the 2026-12-07 version was paragraph-scoped, and replayed against the drift it was
+written for it missed one of the two citation cases. `docker/versions.lock` at `42e9a08^`
+listed `60622903...`, `ddb4aa62...`, `18fa5ec1...` as "the five layers ... recorded in
+docker/layers.lock" - present tense, a live digest beside two dead ones - and passed because
+the word `superseded` appeared later in the same sentence naming a different key. A note
+saved by "the *old* Dockerfile's shape" two sentences after its digest list is the same kind
+of escape; so is a `--no-cache` paragraph that carries its date in a bold lead and its
+numbers in the next sentence, which the tighter rule had to be taught to read.
+
+**Cost:** what was one line is now a sentence splitter, a bold lead-in test and a mixed-list
+test, and the splitter is approximate - an abbreviation like "e.g." ends a sentence early
+and can therefore hide a marker. An ellipsis had to stop ending a sentence at all, because
+every `sha256:ddb4aa62...` would otherwise have split the citation away from its date. What
+stays uncatchable is unchanged, and it was one of the three original drifts: a claim that
+carries no value - "the comparison is still owed", "two builds differ by a few bytes" -
+matches no recorded number and no marker vocabulary.
+
+**Evidence:** 16 tests in `tests/test_layer_citations.py`, one of which runs the guard over
+this repository's own files, exit 0. The pre-fix files replayed as documents: `b99d567^`'s
+design note exits 1, `42e9a08^`'s `docker/versions.lock` exits 1 where the previous guard
+exited 0, and `b99d567^`'s `offline-builds.md` still exits 0 - correctly, because its defect
+was the prose "still owed", not a citation.
+
+---
+
 ## 2026-12-07 - A document may not quote a superseded layer shape as the live one
 
 **Decided:** `tools/check_layer_citations.py` reads `docker/layers.lock` and fails when a

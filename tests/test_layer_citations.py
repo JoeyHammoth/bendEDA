@@ -93,6 +93,45 @@ class TestLayerCitations(unittest.TestCase):
         code, _ = self.check("The record is `sha256:aaaaaaaa...`.\n")
         self.assertEqual(code, 0)
 
+    def test_marker_in_another_sentence_does_not_excuse(self) -> None:
+        code, output = self.check(
+            "The list is `sha256:dddddddd...` and 3,894,190,659 bytes.\n"
+            "That was the old Dockerfile's shape.\n"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("sha256:dddddddd", output)
+
+    def test_mixed_sentence_needs_a_date_not_a_tense_word(self) -> None:
+        code, output = self.check(
+            "Two builds gave `sha256:aaaaaaaa...` and `sha256:dddddddd...` as before.\n"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("sha256:dddddddd", output)
+
+    def test_a_date_excuses_a_mixed_sentence(self) -> None:
+        code, _ = self.check(
+            "On 2026-12-07 two builds gave `sha256:aaaaaaaa...` and `sha256:dddddddd...`.\n"
+        )
+        self.assertEqual(code, 0)
+
+    def test_an_ellipsis_does_not_end_the_sentence(self) -> None:
+        code, _ = self.check(
+            "Two builds on 2026-12-07 gave `sha256:dddddddd...` at 3,894,190,659 bytes.\n"
+        )
+        self.assertEqual(code, 0)
+
+    def test_a_bold_lead_in_dates_the_paragraph(self) -> None:
+        code, _ = self.check(
+            "**The layers, measured (2026-12-07).** One build produced `sha256:dddddddd...`.\n"
+        )
+        self.assertEqual(code, 0)
+
+    def test_heading_date_dates_the_paragraph(self) -> None:
+        code, _ = self.check(
+            "## 2026-12-07 - the list was read\n\nTwo builds gave `sha256:dddddddd...`.\n"
+        )
+        self.assertEqual(code, 0)
+
     def test_image_id_is_not_a_layer_citation(self) -> None:
         code, _ = self.check("Job image `sha256:41aa2359...` was rebuilt.\n")
         self.assertEqual(code, 0)

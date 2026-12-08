@@ -13,6 +13,7 @@ the appendices there win over any page in this directory.
 | [`proof_cookbook.md`](proof_cookbook.md) | reference | you are writing a proof and need the idioms that close under the pin |
 | [`cookbook/`](cookbook/) | examples | you want nine runnable proofs rather than prose about them |
 | [`research/`](research/) | explanation | you want the measurement behind a decision |
+| [`releases/`](releases/) | release note | you are reviewing the wording a release publishes with its artifacts |
 | [`wiki/`](wiki/) | project log | you want the decision log, the phase plan or the agent roles |
 
 ## Research notes
@@ -37,4 +38,5 @@ are dated because a note is a report on a moment, not a description of the prese
 | a command, flag or exit code | `CLI` table in [`../README.md`](../README.md), `wiki/Running-the-CLI.md`, and `site/index.html` if it is on the front page |
 | a metric or a threshold | the definition in `bendeda/metrics/core.py` first, then the design document's §10 table |
 | a decision, or a decision reversed | `wiki/Decision-Log.md`, newest first, with what it cost |
+| a release's wording | `docs/releases/`, which is the file uploaded as that release's `README.md` |
 | a gate's behaviour | the corpus README under `experiments/corpus/`, with the command that produced the numbers |
