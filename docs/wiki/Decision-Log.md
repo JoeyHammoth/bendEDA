@@ -32,6 +32,11 @@ stays uncatchable is unchanged, and it was one of the three original drifts: a c
 carries no value - "the comparison is still owed", "two builds differ by a few bytes" -
 matches no recorded number and no marker vocabulary.
 
+**Correction:** the 2026-12-07 entry below says a Dockerfile comment implied the size was a
+property of the layer set. No Dockerfile mentions size; the claim lived in `docker/layers.lock`'s
+note and in `tools/check_image_reproducible.py`'s docstring and baseline note. That entry stays
+as written, because this log is history, and this sentence is the correction.
+
 **Evidence:** 16 tests in `tests/test_layer_citations.py`, one of which runs the guard over
 this repository's own files, exit 0. The pre-fix files replayed as documents: `b99d567^`'s
 design note exits 1, `42e9a08^`'s `docker/versions.lock` exits 1 where the previous guard

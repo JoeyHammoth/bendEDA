@@ -9,9 +9,10 @@ show what changed. Prose cites those values with eight hex characters and a comm
 size (`sha256:ddb4aa62...`, `3,894,190,659`), and a citation of a dead shape reads exactly
 like a citation of the live one: this repository got that wrong three times in one round —
 a research note called the old base's apt layer "the suite's own layer", a paragraph said a
-measurement was "still owed" after it had been taken, and a Dockerfile comment implied the
-size was a property of the layer set. None of those is a broken link or a wrong number; each
-is a stale value still wearing the present tense.
+measurement was "still owed" after it had been taken, and the note in `docker/layers.lock`
+and `tools/check_image_reproducible.py`'s docstring both implied `size` was a property of the
+layer set. None of those is a broken link or a wrong number; each is a stale value still
+wearing the present tense.
 
 So the rule is narrow on purpose: a sentence that cites a digest or size the lock keeps only
 under `superseded` must also mark it as historical — a date (2026-11-24), or one of
