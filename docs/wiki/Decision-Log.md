@@ -4,6 +4,44 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-08 - A guard that reads only prose covers only prose
+
+**Decided:** two gaps the branch had described as covered are closed.
+`tools/check_layer_citations.py` now reads `Dockerfile*` as well as `*.md` and `*.lock`, and
+reads those files for their comments only. `tools/check_release_numbers.py` compares a
+release note's file table and printed figures against that release's own JSON reports, and
+exits 3 - not 0 - when it has no artifact directory to compare against.
+
+**Why:** both were stated more broadly than they were built. The layer guard read Markdown
+and lock files, so a Dockerfile comment, which is the one part of a Dockerfile that can
+describe a layer shape, sat outside it; no Dockerfile cites a layer digest today, which is
+precisely why the gap could not show. And the release note's numbers had no check at all:
+the draft's `README.md` once described one job and one digest while the release held three
+runs and nine files, and nothing in git could see it, because the reports live on the
+release and never in the tree. The note is now tracked, so the wording can be reviewed - but
+tracked wording still cannot tell you whether the numbers in it are the numbers in the
+files.
+
+**Cost:** the release check cannot be a CI step. The artifacts are on the release rather
+than in the tree, and the release is a draft, so a CI run has nothing to compare and the
+honest answer is exit 3; it is a step before publishing, run against a fresh download. It
+reads only the two renderings the tools print - comma-grouped counts and four-decimal
+figures - so run ids, digests, dates and one-decimal thresholds are not figures to it, and
+it checks one direction only: every figure the note prints is recorded, not every recorded
+figure is printed. A Dockerfile instruction is deliberately unread, so a digest written into
+a `RUN` line would still be invisible.
+
+**Evidence:** `tests/test_layer_citations.py` is 19 tests (`Dockerfile.probe` with an
+unmarked comment fails, the same comment inside a `FROM`/`RUN` line is not read) and
+`tests/test_check_release_numbers.py` is 11 (an unrecorded figure, an unlisted artifact, a
+listed file with nothing behind it, and the two ways there is nothing to compare). Run by
+hand: the guard now reports 63 files read against 59 before, the four Dockerfiles; the
+release check reports `1 note(s) against 9 artifact(s); 13 figure(s) cited, each one a
+report records` on `docs/releases/2026-12-06-tf-controls.md` and the downloaded assets, and
+fails when one of those figures is moved by a digit.
+
+---
+
 ## 2026-12-08 - A marker has to sit with the citation it marks
 
 **Decided:** `tools/check_layer_citations.py` scopes the historical marker to the sentence

@@ -38,5 +38,5 @@ are dated because a note is a report on a moment, not a description of the prese
 | a command, flag or exit code | `CLI` table in [`../README.md`](../README.md), `wiki/Running-the-CLI.md`, and `site/index.html` if it is on the front page |
 | a metric or a threshold | the definition in `bendeda/metrics/core.py` first, then the design document's §10 table |
 | a decision, or a decision reversed | `wiki/Decision-Log.md`, newest first, with what it cost |
-| a release's wording | `docs/releases/`, which is the file uploaded as that release's `README.md` |
+| a release's wording | `docs/releases/`, which is the file uploaded as that release's `README.md`; `tools/check_release_numbers.py --assets <downloaded assets>` compares its figures and file table with the release's own reports |
 | a gate's behaviour | the corpus README under `experiments/corpus/`, with the command that produced the numbers |
