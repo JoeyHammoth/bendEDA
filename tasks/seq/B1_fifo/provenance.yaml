@@ -4,10 +4,12 @@
 # This is a DRAFT chain and it says so. One Freebuff session wrote the model,
 # laws, abstraction map, locked SVA, reference proofs and the C2 pack. Role
 # labels record which artifact belongs to which role; they do not record
-# independence, because there was none. The policy proxy that must log forbidden
-# reads does not exist yet (Phase 2), so `forbidden_reads_attested` is an
-# attestation by the author, not evidence, and `review.independence` is absent
-# rather than filled with a number nobody measured.
+# independence, because there was none. The policy proxy that logs protected reads
+# exists now (Phase 2, PRs #36 and #43), but it was not running when these artifacts
+# were written, so `forbidden_reads_attested` is an attestation by the author rather
+# than a proxy log, and `review.independence` is absent rather than filled with a
+# number nobody measured. (Corrected 2026-12-08: this comment said the proxy did not
+# exist yet, which stopped being true when Phase 2 landed.)
 #
 # `locked.by: unlocked` is a placeholder that keeps the sidecar schema-shaped
 # without claiming a Conductor signed anything.

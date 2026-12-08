@@ -30,6 +30,7 @@ are dated because a note is a report on a moment, not a description of the prese
 | [`2026-11-24-proof-cookbook.md`](research/2026-11-24-proof-cookbook.md) | 23 proof examples across S1-S9, and the one that must be refused |
 | [`2026-11-24-sealed-oracle.md`](research/2026-11-24-sealed-oracle.md) | deterministic archive, Merkle commitment, verification without a key |
 | [`2026-11-28-tf-run-design.md`](research/2026-11-28-tf-run-design.md) | what `tf run` has to compute, and what each of its four steps measured |
+| [`2026-11-28-tool-replay-design.md`](research/2026-11-28-tool-replay-design.md) | why a replay records tool results instead of re-running tools, and the four levels of "reproduced" |
 
 ## Where a change goes
 
