@@ -106,6 +106,9 @@ hygiene`) fails when a sentence in a document quotes one of those digests or siz
 nothing beside it to say it moved. The marker has to sit in the citation's own sentence - a
 date in its heading or in a bold lead-in counts - and a sentence that lists a live digest
 alongside a superseded one needs the date, since a tense word cannot say which half moved.
+It reads `*.md`, `*.lock` and the comments in every `Dockerfile*`: a comment is the only
+part of a Dockerfile that describes the record instead of consuming it, since a `FROM` line
+pins a base image and a `RUN` line is an instruction the build reads literally.
 
 ## Rules
 

@@ -40,8 +40,12 @@ Digest citations are matched by prefix against the recorded lists, so an image i
 (`sha256:41aa2359...`) is not a layer citation even though it looks like one. Sizes are
 matched both comma-grouped (as prose writes them) and bare (as the JSON records them).
 
-Files read: `*.md` and `*.lock` among the tracked files, minus `docker/layers.lock` itself,
-which is the source. Exit 0 prints what it checked, 1 names the paragraph and the value.
+Files read: `*.md`, `*.lock` and every `Dockerfile*` among the tracked files, minus
+`docker/layers.lock` itself, which is the source. A Dockerfile is read for its comments and
+nothing else, because that is the only place in one that makes a claim about the record: a
+`FROM ...@sha256:` line pins a base image rather than describing a layer shape, and a `RUN`
+line is an instruction the build reads literally. Exit 0 prints what it checked, 1 names the
+paragraph and the value.
 """
 
 from __future__ import annotations
@@ -57,6 +61,8 @@ from tools._files import resolve  # noqa: E402
 
 DEFAULT_LOCK = Path("docker/layers.lock")
 SUFFIXES = {".md", ".lock"}
+DOCKERFILE = re.compile(r"^(?:Dockerfile(?:\..*)?|.*\.Dockerfile)$")
+COMMENT = re.compile(r"^\s*#")
 
 # A layer citation: either an explicit `sha256:` prefix, or a bare run of hex that is long
 # enough to be an abbreviation of a digest. Only the second kind needs the prefix test
@@ -118,6 +124,30 @@ def paragraphs(text: str) -> list[tuple[int, str, str | None]]:
             current = []
     if current:
         found.append((start, "\n".join(current), heading_date))
+    return found
+
+
+def comment_blocks(text: str) -> list[tuple[int, str, None]]:
+    """Runs of consecutive `#` lines, with the line each run starts on.
+
+    Only comments are read. `FROM debian@sha256:...` pins a base image; it is not prose
+    about a layer shape, and the digest it names is in neither list. A `RUN` line is an
+    instruction the build reads literally, so a value in it is doing work rather than
+    describing one.
+    """
+    found: list[tuple[int, str, None]] = []
+    start = 1
+    current: list[str] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if COMMENT.match(line):
+            if not current:
+                start = number
+            current.append(COMMENT.sub("", line, count=1))
+        elif current:
+            found.append((start, "\n".join(current), None))
+            current = []
+    if current:
+        found.append((start, "\n".join(current), None))
     return found
 
 
@@ -189,10 +219,11 @@ def main(argv: list[str] | None = None) -> int:
     paths = [
         path
         for path in resolve(args.targets)
-        if path.suffix in SUFFIXES and path.resolve() != args.lock.resolve()
+        if path.resolve() != args.lock.resolve()
+        and (path.suffix in SUFFIXES or DOCKERFILE.match(path.name))
     ]
     if not paths:
-        print("layer citation guard: no Markdown or lock file to read", file=sys.stderr)
+        print("layer citation guard: no Markdown, lock or Dockerfile to read", file=sys.stderr)
         return 1
 
     problems: list[str] = []
@@ -202,7 +233,8 @@ def main(argv: list[str] | None = None) -> int:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        for line, block, heading_date in paragraphs(text):
+        blocks = comment_blocks(text) if DOCKERFILE.match(path.name) else paragraphs(text)
+        for line, block, heading_date in blocks:
             stale = stale_citations(block, heading_date, live, gone, live_sizes, gone_sizes)
             if not stale:
                 continue

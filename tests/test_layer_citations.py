@@ -147,6 +147,39 @@ class TestLayerCitations(unittest.TestCase):
         code, _ = run([str(self.doc)], self.root / "absent.lock")
         self.assertEqual(code, 1)
 
+    def test_a_dockerfile_comment_that_cites_the_dead_shape_fails(self) -> None:
+        dockerfile = self.root / "Dockerfile.probe"
+        dockerfile.write_text(
+            "FROM debian:bookworm-slim\n"
+            "# The extraction layer was `sha256:dddddddd...`.\n"
+            "RUN true\n",
+            encoding="utf-8",
+        )
+        code, output = run([str(dockerfile)], self.lock)
+        self.assertEqual(code, 0, output)
+
+    def test_an_unmarked_dockerfile_comment_fails(self) -> None:
+        dockerfile = self.root / "Dockerfile.probe"
+        dockerfile.write_text(
+            "FROM debian:bookworm-slim\n"
+            "# The extraction layer is `sha256:dddddddd...`.\n"
+            "RUN true\n",
+            encoding="utf-8",
+        )
+        code, output = run([str(dockerfile)], self.lock)
+        self.assertEqual(code, 1)
+        self.assertIn("sha256:dddddddd", output)
+
+    def test_a_dockerfile_instruction_is_not_read(self) -> None:
+        dockerfile = self.root / "Dockerfile.probe"
+        dockerfile.write_text(
+            "FROM debian:bookworm-slim\n"
+            "RUN echo sha256:dddddddd >/dev/null\n",
+            encoding="utf-8",
+        )
+        code, _ = run([str(dockerfile)], self.lock)
+        self.assertEqual(code, 0)
+
     def test_this_repository_passes(self) -> None:
         code, output = run(["."], Path("docker/layers.lock"))
         self.assertEqual(code, 0, output)
