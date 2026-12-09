@@ -4,6 +4,63 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-09 - A replayable bundle carries both ends of the run
+
+**Decided:** a matrix cell runs in a copy of the task package, and the bundle it leaves
+carries `baseline.tar` (a `canonical_tar` of the tree the arm started from, digest in
+`cell.json`), `submission/` (the files the arm left), and the arm's `command` and
+`visible_gates`. RF over a matrix is then `rf --run <root>`, which replays every cell from
+its own bundle and reports reproduced / measured; a bundle with no baseline exits 3 rather
+than being skipped quietly.
+
+**Why:** `execute_cell` hands `cell.task.artifacts` to the sandbox as the workspace and
+then reads the gates and `submission_sha256` from that same directory. Four things follow,
+and only the first was in #15's text: the bundle has no baseline; it has no submission
+bytes, so a digest names something the bundle cannot re-verify; two cells of one task
+start from whatever the previous one left; and a gate result cannot be attributed to the
+shipped bytes, because the arm had write access to the tree the gate read. Fixing only the
+report would average cells that are themselves unverifiable.
+
+**Cost:** a copy and a tar per cell under `.bend-cache`, and `canonical_tar`'s USTAR
+limit - paths over 100 bytes are refused - now applies to a task package as well as to an
+oracle. `rf --summary` stays, because a cell replayed by hand is how a divergence is
+located.
+
+**Evidence:** code, not a run. `bendeda/matrix.py` `execute_cell`
+(`workspace=cell.task.artifacts`, `deps["gates"](cell.task.artifacts, ...)`,
+`submission_digest(cell.task.artifacts / record["submission"])`) and `bendeda/oracle.py`
+`canonical_tar`. Nothing has been replayed from a baseline: designed, not implemented -
+`docs/research/2026-12-09-matrix-rf-design.md`.
+
+---
+
+## 2026-12-09 - B1's corpus is written before its oracle pack
+
+**Decided:** the seeded-bug corpus is the first OAA artifact and the oracle pack the
+second. The pack's forbidden-read list stops being an attestation and becomes a proxy log
+(`forbidden_reads_logged`), because the proxy that records protected reads exists. Each
+corpus entry gains `requirement` (the R-id it violates) and `why_reference_passes`.
+
+**Why:** the two artifacts answer different questions and fail independence differently.
+The corpus asks whether the gate set is worth anything, and it needs no key and no scoring
+host, so it is also the first number obtainable; the pack asks whether the behaviour is
+right on cases the agent was not shown, and its commitment has to be published *before*
+the run that uses it. A corpus the law author also wrote measures the laws' author, not
+the gates - which is why LA4's present 1.000 is a pass on a corpus, not a calibration of
+the gate set.
+
+**Cost:** an author who is not the law author, and eight declared tags that stay
+hand-derived: `variants.yaml` keeps `implemented: false` until `f(task, seed)` exists. The
+pack needs a recipient key, and `age` is still not installed in the harness image.
+
+**Evidence:** none measured yet, and it is stated as such: no oracle pack, no
+independently authored corpus entry, `variants.yaml` `oracle.commitment: none yet`, and
+`locked/LOCKED.json` empty. The one new measurable claim is available - #36/#43 make a
+run's forbidden reads a log rather than a comment - but no OAA run has produced one.
+`docs/research/2026-12-09-b1-oracle-and-bug-corpus-plan.md`.
+
+---
+
 ## 2026-12-08 - A guard that reads only prose covers only prose
 
 **Decided:** two gaps the branch had described as covered are closed.
