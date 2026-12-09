@@ -32,6 +32,17 @@ located.
 `canonical_tar`. Nothing has been replayed from a baseline: designed, not implemented -
 `docs/research/2026-12-09-matrix-rf-design.md`.
 
+**Update (2026-12-09).** Implemented the same day. `execute_cell` runs in
+`bundle/workspace` copied from the package, writes `baseline.tar`, and copies
+`submission/` out; `cell.json` carries `workspace`, `command` and `visible_gates`; and
+`rf --run <root> --policy <p>` replays each bundle, checking the tar against the
+recorded digest and naming an unmeasurable cell instead of dropping it. Two details
+came from the tests: `directories` has to be recorded because a tar of files cannot
+carry an empty `submission/`, and a cell that submits nothing records `null` rather
+than an empty digest. `V` is re-executed only when `--gates` is named. Evidence:
+`tests/test_matrix.py::TestCellSnapshot` (7 tests) and `tests/test_rf.py::TestReplayRun`
+(4), sandbox and gates substituted. No matrix has been replayed with Docker running.
+
 ---
 
 ## 2026-12-09 - B1's corpus is written before its oracle pack
@@ -58,6 +69,17 @@ independently authored corpus entry, `variants.yaml` `oracle.commitment: none ye
 `locked/LOCKED.json` empty. The one new measurable claim is available - #36/#43 make a
 run's forbidden reads a log rather than a comment - but no OAA run has produced one.
 `docs/research/2026-12-09-b1-oracle-and-bug-corpus-plan.md`.
+
+**Update (2026-12-09).** The corpus half is partly done: every mutant and seeded entry
+in `experiments/corpus/b1_fifo_rtl/corpus.json` now states `requirement` and
+`why_reference_passes`, and `tests/test_b1_fifo.py` refuses an entry citing an R-id the
+specification does not declare. Writing them found that **no requirement id covers the
+occupancy arithmetic** - items 2 and 3 of the behaviour section say a push increments
+and a pop decrements, and the table only bounds the count (R1) - so two entries carry
+an empty list and a note saying so, instead of a citation that would be false. The
+calibration was **not** re-run: Docker's Linux engine was not running, so the run would
+have skipped every gate that needs the image and exited 3. No oracle pack exists and no
+entry has an independent author, which is what the decision is about.
 
 ---
 

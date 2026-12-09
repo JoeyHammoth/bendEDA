@@ -170,6 +170,19 @@ Steps 1 and 2 are measurable without a runner. Step 3's number is only meaningfu
 a matrix that actually executed, which is #12: `bend and EDA gates` is still
 `skipped`, and no cell in this repository has run against the real toolchain in CI.
 
-**Status (2026-12-09).** Design only. No code changed for this note; `run` still
-writes bundles without a baseline or a submission, and RF over a matrix is still
-computed by replaying cells one at a time.
+**Status (2026-12-09).** Implemented the same day, in the order above: `execute_cell`
+runs in `bundle/workspace` copied from the package, writes `baseline.tar`, and copies
+`submission/` out; `cell.json` carries `workspace` (source, tar, digest, bytes,
+directories), `command` and `visible_gates`; `bendeda rf --run <root> --policy <p>`
+replays every bundle and writes each cell's `rf.json`. The digest check, the
+`directories` list (a tar of files cannot carry an empty `submission/`) and the
+unmeasured-not-skipped rule all came out of writing the tests, as did one
+confirmation of the original defect: a cell that submits nothing records a `null`
+digest, which is a gap in what the matrix declares rather than something to paper
+over.
+
+`V` is re-executed only when `--gates` is given, since that needs the simulator
+image; `O` is still not reproduced. Nothing in this repository has yet run a matrix
+and replayed it end to end on a machine with Docker: the evidence is `tests/
+test_matrix.py` (seven snapshot tests) and `tests/test_rf.py` (`TestReplayRun`, four),
+with the sandbox and the gates substituted.

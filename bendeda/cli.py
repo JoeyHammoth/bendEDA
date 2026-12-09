@@ -763,6 +763,39 @@ def cmd_rf(args: argparse.Namespace) -> int:
     from bendeda.budget import Limits
     from bendeda.proxy import Policy
 
+    if args.run:
+        # Replay a whole run from the bundles themselves. Every cell is measured or
+        # named as unmeasured; the number is never computed over a subset silently.
+        if not args.policy:
+            print(
+                "bendeda rf: --run needs --policy, the policy the run was governed by",
+                file=sys.stderr,
+            )
+            return EXIT_USAGE
+        gates = tuple(name.strip() for name in (args.gates or "").split(",") if name.strip())
+        try:
+            policy = Policy.load(args.policy)
+            data = rf.replay_run(
+                args.run, policy, gate_names=gates, image=args.image, timeout=args.timeout
+            )
+        except (OSError, ValueError) as exc:
+            print(f"bendeda rf: {exc}", file=sys.stderr)
+            return EXIT_NOT_IMPLEMENTED
+        for bundle in data["bundles"]:
+            verdict = "reproduced" if bundle["rf"] else "diverged" if bundle["rf"] is False else "unmeasured"
+            print(f"  {bundle['cell']}: {verdict} - {bundle['reason']}")
+        value = "null" if data["rf"] is None else f"{data['rf']:.3f}"
+        print(
+            f"rf: {data['reproduced']}/{data['measured']} measured cell(s) reproduced, "
+            f"RF {value} over {data['cells']} cell(s)"
+        )
+        for entry in data["unmeasured"]:
+            print(f"  unmeasured {entry['cell']}: {entry['reason']}", file=sys.stderr)
+        if data["rf"] is None:
+            print("  nothing was measured, so this is not a pass (exit 3).", file=sys.stderr)
+            return EXIT_NOT_IMPLEMENTED
+        return EXIT_OK if data["reproduced"] == data["measured"] else 1
+
     if args.summary:
         root = Path(args.summary)
         try:
@@ -1135,6 +1168,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_rf.add_argument("--timeout", type=float, default=600,
                       help="seconds the re-run's command may take (default 600)")
     p_rf.add_argument("--out", default=None, help="write the comparison as rf.json")
+    p_rf.add_argument("--run", default=None,
+                      help="replay every cell bundle under this run root from its own baseline")
     p_rf.add_argument("--summary", default=None,
                       help="report RF over every rf.json under this directory")
     p_rf.add_argument("--json", action="store_true")

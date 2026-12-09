@@ -186,6 +186,29 @@ The plan does not change that, and it should not be reported as if it had.
 4. **Then the audit and `LOCKED.json`.** Only if steps 1-3 produce the artifacts a
    Conductor would sign, which is not this issue's decision.
 
-**Status (2026-12-09).** Plan only. No oracle pack exists, no corpus entry has an
-independent author, `variants.yaml` still says `implemented: false`, and
-`locked/LOCKED.json` is still empty.
+**Status (2026-12-09).** The corpus half of the plan is partly implemented, the oracle
+half not at all.
+
+`experiments/corpus/b1_fifo_rtl/corpus.json` now carries `requirement`,
+`requirement_note` (only where the list is empty) and `why_reference_passes` on every
+mutant and seeded entry, and `tests/test_b1_fifo.py` refuses an entry that cites an
+R-id the specification does not declare, or that leaves the list empty without the
+reason. Writing them found a real gap in the package: **no requirement id covers the
+occupancy arithmetic**. Behaviour item 2 says a push increases the occupancy by one
+and item 3 says a pop decreases it, but the requirement table bounds the count (R1)
+and constrains the guards, so `v01_count_off_by_one` and `m01_pop_keeps_count`
+violate a stated behaviour with nothing to cite — the same shape as the R13 omission
+the README already records. This plan does not add R14/R15: that is a specification
+change, and it would move the manifest's coverage claim with it.
+
+Not measured: `gate calibrate` was not re-run. Docker Desktop's Linux engine was not
+running on this machine, so the three gates that need the image would have skipped and
+the run would have exited 3 — a non-result, not a pass. The table in
+`experiments/corpus/b1_fifo_rtl/README.md` is the earlier measured one, and it still
+holds for the entries' behaviour because `load_corpus` reads only `id`, `kind`,
+`artifacts` and `note`; the new fields are documentation plus a test, not an input the
+gates read.
+
+Still open: no oracle pack, no independently authored entry, `variants.yaml` says
+`implemented: false`, `locked/LOCKED.json` is empty, and nothing here has run in CI
+while #12 is unregistered.

@@ -475,17 +475,47 @@ a command-only cell. `bendeda rf --summary <dir>` reports RF over every `rf.json
 below a run root as reproduced / measured, `null` when nothing was measured. `run`
 writes `submission_sha256` in `cell.json`, so a cell carries its own expectation.
 
+### A whole run, from the bundles alone
+
+```console
+$ bendeda rf --run .bend-cache/runs/B1-sweep --policy policy.json
+  C0-B1_fifo-s1: reproduced - the submission digest and S match
+  C0-B1_fifo-s2: unmeasured - the bundle has no baseline.tar
+rf: 1/1 measured cell(s) reproduced, RF 1.000 over 2 cell(s)
+```
+
+`run` gives each cell a copy of the task package, so the package is never written
+to and two cells of one task cannot inherit each other's leftovers. The bundle
+keeps both ends of the run: `baseline.tar` is a `canonical_tar` of the tree the arm
+started from (`cell.json` records its digest, byte count and the directory list,
+because a tar of files cannot carry an empty `submission/`), `submission/` is what
+the arm left, and `command` and `visible_gates` are what a replay would need to ask
+the same question again.
+
+`rf --run` replays each bundle from its own baseline, checks the tar against the
+recorded digest, and writes that cell's `rf.json`. A bundle with no baseline, a
+tampered one, or no recorded command is **unmeasured** and named with its reason — replaying the cells that happened to have a workspace would report a rate over a
+subset nobody chose. Exit 3 when nothing was measured, 1 when a measured cell
+diverged, 0 when every measured cell was reproduced.
+
+`V` is re-run only when `--gates` names the gates, because that needs the simulator
+image; without it the comparison is the submission digest and `S`, and
+`V_reproduced` stays `null` rather than being reported as a match. `O` is never
+compared here: the pack is scored on another host.
+
 ## What does not exist yet
 
-- **RF over a matrix without a volunteer.** `rf` measures a cell when a workspace and
-  the arm's command are supplied. `run` records the digest but does not re-run cells
-  itself, and a workspace mutated in place leaves no pristine baseline in the bundle:
-  `rf --summary` averages the cells that were replayed, not every cell of the matrix.
-  `O` is still not reproduced here, because the pack is scored on another host.
-  Designed 2026-12-09 in `docs/research/2026-12-09-matrix-rf-design.md`: a cell gets a
-  copy, the bundle carries `baseline.tar` and the submission, and `rf --run` replays
-  every cell. Not implemented; `run` still leaves both ends of the run out of the
-  bundle.
+- **`O` in a replay.** The pack is scored where it is decrypted, so a bundle without
+  an `oracle.json` leaves `O_reproduced` `null`. RF here is a claim about `S` and `V`.
+- **`V` in a matrix replay unless it is asked for.** `rf --run` re-executes the gates
+  only when `--gates` names them, because that needs the simulator image. Without the
+  flag a divergence in `V` is outside what the number measured, and the report says so
+  rather than implying the verdicts matched.
+- **The task package's own layout for submissions.** `run` names the submission
+  `<task>/submission` under the workspace, which is the resource an arm submits and the
+  directory a package built for a study run has. A fixture whose arm writes elsewhere
+  (the smoke matrix's arm writes nothing) records no digest, and its cell is then
+  unmeasured rather than reproduced.
 - **A private-address check for `net`.** The policy is the allowlist; there is no
   resolution-time filter for loopback, link-local or metadata addresses.
 - **Running the oracle pack here.** `run` cannot compute `O`; it stays absent until the

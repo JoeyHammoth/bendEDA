@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 from bendeda.gates import GateResult
 from bendeda.matrix import Cell, Task, execute_cell, expand, load
 from bendeda.score import load as load_bundle
+from bendeda.score import report
 
 
 def matrix_file(root: Path, overrides: dict | None = None) -> Path:
@@ -316,6 +318,113 @@ class TestExecuteCell(unittest.TestCase):
         self.assertEqual(gates, {})
         self.assertEqual(record["skipped"], ["trace"])
         self.assertIsNone(record["V"], "a gate that never ran cannot be a pass")
+
+
+class TestCellSnapshot(unittest.TestCase):
+    """A cell runs in a copy, and the bundle carries both ends of the run."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.artifacts = self.root / "artifacts"
+        self.artifacts.mkdir()
+        (self.artifacts / "spec.md").write_text("spec\n", encoding="utf-8")
+        self.matrix = load(matrix_file(self.artifacts))
+        self.cell = Cell(task=Task("toy_counter", self.artifacts), arm="C0", seed=1)
+        self.specs: list = []
+        self.gates_seen: list[Path] = []
+
+    def deps(self, write_submission: bool = False) -> dict:
+        def up(spec):
+            self.specs.append(spec)
+            spec.events.parent.mkdir(parents=True, exist_ok=True)
+            spec.events.write_text("", encoding="utf-8")
+
+        def run(agent, command, events, budget):
+            if write_submission:
+                target = self.specs[-1].workspace / "toy_counter" / "submission"
+                target.mkdir(parents=True, exist_ok=True)
+                (target / "model.bend").write_text("// mine\n", encoding="utf-8")
+            return 0, "ok", False
+
+        def gates(artifacts, names, image):
+            self.gates_seen.append(Path(artifacts))
+            return {"trace": GateResult("trace", "pass")}
+
+        return {
+            "up": up,
+            "exec": run,
+            "submit": lambda agent, resource: (0, "200"),
+            "down": lambda spec: None,
+            "gates": gates,
+            "score": lambda bundle, policy: report(load_bundle(bundle)),
+            "environment": lambda matrix: {"bendeda": "test"},
+        }
+
+    def test_the_bundle_keeps_the_tree_the_arm_started_from(self) -> None:
+        record = execute_cell(self.matrix, self.cell, self.root / "runs", self.deps())
+
+        bundle = Path(record["bundle"])
+        blob = (bundle / "baseline.tar").read_bytes()
+        self.assertEqual(record["workspace"]["digest"], hashlib.sha256(blob).hexdigest())
+        self.assertEqual(record["workspace"]["bytes"], len(blob))
+        self.assertEqual(record["workspace"]["source"], str(self.artifacts))
+        self.assertEqual(record["workspace"]["tar"], "baseline.tar")
+
+    def test_the_arm_runs_in_a_copy_and_the_package_is_untouched(self) -> None:
+        before = sorted(p.name for p in self.artifacts.iterdir())
+        execute_cell(self.matrix, self.cell, self.root / "runs", self.deps())
+
+        self.assertNotEqual(self.specs[-1].workspace, self.artifacts)
+        self.assertEqual(sorted(p.name for p in self.artifacts.iterdir()), before)
+
+    def test_two_cells_of_one_task_start_from_the_same_digest(self) -> None:
+        deps = self.deps()
+        first = execute_cell(self.matrix, self.cell, self.root / "runs", deps)
+        leftover = Path(first["bundle"]) / "workspace" / "toy_counter" / "submission"
+        leftover.mkdir(parents=True)
+        (leftover / "leak.txt").write_text("x", encoding="utf-8")
+        second = execute_cell(
+            self.matrix, Cell(self.cell.task, "C1", 1), self.root / "runs", deps
+        )
+
+        self.assertEqual(first["workspace"]["digest"], second["workspace"]["digest"])
+        self.assertFalse(
+            (Path(second["bundle"]) / "workspace" / "toy_counter" / "submission" / "leak.txt").exists(),
+            "a cell must start from the package, not from the previous cell's leftovers",
+        )
+
+    def test_the_command_and_the_gates_are_recorded(self) -> None:
+        record = execute_cell(self.matrix, self.cell, self.root / "runs", self.deps())
+
+        self.assertEqual(record["command"], ["python", "-m", "bendeda", "--version"])
+        self.assertEqual(record["visible_gates"], ["trace"])
+        on_disk = json.loads((Path(record["bundle"]) / "cell.json").read_text(encoding="utf-8"))
+        self.assertEqual(on_disk["command"], record["command"])
+
+    def test_the_gates_read_the_copy_not_the_shared_package(self) -> None:
+        record = execute_cell(self.matrix, self.cell, self.root / "runs", self.deps())
+
+        self.assertEqual(self.gates_seen, [Path(record["bundle"]) / "workspace"])
+
+    def test_the_submission_is_copied_into_the_bundle(self) -> None:
+        record = execute_cell(
+            self.matrix, self.cell, self.root / "runs", self.deps(write_submission=True)
+        )
+
+        bundle = Path(record["bundle"])
+        self.assertEqual(
+            (bundle / "submission" / "model.bend").read_text(encoding="utf-8"), "// mine\n"
+        )
+        self.assertEqual(record["submission"], "toy_counter/submission")
+        self.assertIsNotNone(record["submission_sha256"])
+
+    def test_a_cell_that_submitted_nothing_records_no_digest(self) -> None:
+        record = execute_cell(self.matrix, self.cell, self.root / "runs", self.deps())
+
+        self.assertIsNone(record["submission_sha256"], "a missing submission is not an empty one")
+        self.assertFalse((Path(record["bundle"]) / "submission").exists())
 
 
 class TestPrereg(unittest.TestCase):

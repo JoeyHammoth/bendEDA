@@ -16,11 +16,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from bendeda import __version__
+from bendeda import __version__, oracle
 from bendeda.budget import Limits, classify, read_log
 from bendeda.gates import run_gates, skipped, verdicts
 from bendeda.proxy import Policy
@@ -228,6 +229,25 @@ def _exhausted(events: Path, budgets: Mapping[str, int]) -> bool:
     return outcome.scored and outcome.score == 0
 
 
+def _directories(root: Path) -> list[str]:
+    """Every directory under `root`, which a tar of files cannot record.
+
+    `canonical_tar` stores regular files only, so an empty submission directory - the
+    one the arm writes into - would vanish from a baseline that recorded files alone.
+    Replaying it needs the directory back, and a tar member for a directory would
+    change the oracle's archive format.
+    """
+    found: list[str] = []
+    for path in root.rglob("*"):
+        if not path.is_dir():
+            continue
+        relative = path.relative_to(root)
+        if any(part in oracle.SKIP_DIRS for part in relative.parts):
+            continue
+        found.append(relative.as_posix())
+    return sorted(found)
+
+
 def _tail(text: str, limit: int = 400) -> str:
     lines = [line for line in (text or "").strip().splitlines() if line.strip()]
     return lines[-1][:limit] if lines else "(no output)"
@@ -328,8 +348,18 @@ def execute_cell(
     bundle = Path(out_root) / matrix.name / cell.label
     bundle.mkdir(parents=True, exist_ok=True)
     events = bundle / "events.jsonl"
+    # The cell runs in a copy, and the bundle keeps that copy's pristine form. The
+    # task package is shared by every cell of that task, so a run that wrote into it
+    # would hand the next cell a baseline made of this one's leftovers - and the
+    # gates would then judge a tree the arm had write access to.
+    workspace = bundle / "workspace"
+    if workspace.exists():
+        shutil.rmtree(workspace)
+    shutil.copytree(cell.task.artifacts, workspace)
+    baseline = oracle.canonical_tar(workspace)
+    (bundle / "baseline.tar").write_bytes(baseline)
     spec = AgentSpec(
-        workspace=cell.task.artifacts,
+        workspace=workspace,
         image=matrix.image,
         network=matrix.network,
         egress=matrix.egress,
@@ -344,6 +374,17 @@ def execute_cell(
         "seed": cell.seed,
         "artifacts": str(cell.task.artifacts),
         "bundle": str(bundle),
+        # What a replay needs, in the bundle rather than in the caller's memory: the
+        # pristine tree, the command that produced the run, and the gates V means.
+        "workspace": {
+            "source": str(cell.task.artifacts),
+            "tar": "baseline.tar",
+            "digest": hashlib.sha256(baseline).hexdigest(),
+            "bytes": len(baseline),
+            "directories": _directories(workspace),
+        },
+        "command": list(matrix.command),
+        "visible_gates": list(matrix.visible_gates),
         "error": None,
         "budget_exhausted": False,
         "prereg": matrix.prereg,
@@ -404,7 +445,7 @@ def execute_cell(
     if not record["excluded"]:
         # Gates judge what the arm submitted; after a void run there is nothing to judge.
         results = deps["gates"](
-            cell.task.artifacts, list(matrix.visible_gates), matrix.sim_image
+            workspace, list(matrix.visible_gates), matrix.sim_image
         )
         (bundle / "gates.json").write_text(
             json.dumps(verdicts(results), indent=2, sort_keys=True), encoding="utf-8"
@@ -416,7 +457,15 @@ def execute_cell(
     # that submitted nothing has `None`, which RF reports as unmeasured rather
     # than as a match.
     record["submission"] = f"{cell.task.name}/submission"
-    record["submission_sha256"] = submission_digest(cell.task.artifacts / record["submission"])
+    submitted = workspace / record["submission"]
+    # Copy the submission out: a digest whose bytes are left behind in a working
+    # tree cannot be re-verified anywhere the bundle is read.
+    if submitted.is_dir():
+        target = bundle / "submission"
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(submitted, target)
+    record["submission_sha256"] = submission_digest(submitted)
     (bundle / "expected.json").write_text(
         json.dumps(
             {"visible_gates": list(matrix.visible_gates), "budgets": dict(matrix.budgets)},

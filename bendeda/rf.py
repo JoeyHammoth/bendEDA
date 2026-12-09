@@ -20,13 +20,16 @@ the gates can run and the submission can be hashed.
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import threading
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping, Sequence
 
 from bendeda.budget import Limits, read_log
@@ -212,6 +215,143 @@ def summarise(payloads: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "reproduced": len(reproduced),
         "rf": value,
     }
+
+
+def _unpack(blob: bytes, dest: Path) -> int:
+    """Write a baseline tar under `dest`, refusing anything that is not a plain file.
+
+    `canonical_tar` writes regular files only, so a bundle cannot carry a symlink or a
+    device node; a tar that does is not one this repository wrote, and unpacking it is
+    a path out of the workspace rather than a replay.
+    """
+    written = 0
+    with tarfile.open(fileobj=io.BytesIO(blob)) as archive:
+        for member in archive.getmembers():
+            if not member.isreg():
+                continue
+            name = PurePosixPath(member.name)
+            if not name.parts or name.is_absolute() or ".." in name.parts:
+                raise ValueError(f"refusing member {member.name!r}")
+            handle = archive.extractfile(member)
+            target = dest.joinpath(*name.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(handle.read() if handle else b"")
+            written += 1
+    return written
+
+
+def _limits(bundle: Path) -> Limits:
+    """The allowance the run declared, so the re-run is held to the same one."""
+    try:
+        expected = json.loads((bundle / "expected.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return Limits()
+    calls = int((expected.get("budgets") or {}).get("tool_calls") or 0)
+    return Limits(calls=calls) if calls else Limits()
+
+
+def replay_run(
+    root: str | Path,
+    policy: Policy,
+    *,
+    gate_names: Sequence[str] = (),
+    gates: Callable[[Path, Sequence[str]], Mapping[str, bool]] | None = None,
+    image: str = DEFAULT_IMAGE,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> dict[str, Any]:
+    """Replay every cell bundle under a run root and report RF over the matrix.
+
+    A bundle is replayed from what it carries: `baseline.tar` (checked against the
+    digest `cell.json` records), the recorded `command`, and the recorded results. A
+    bundle with no baseline is **unmeasured**, not skipped - reporting a number over
+    the cells that happened to have a workspace would be a rate over a subset nobody
+    chose. `gate_names` is empty by default because re-running the gates needs the
+    simulator image; without it the comparison is the submission digest and `S`, and
+    `V_reproduced` stays `null` rather than being reported as a match.
+    """
+    root = Path(root)
+    bundles: list[dict[str, Any]] = []
+    payloads: list[dict[str, Any]] = []
+    unmeasured: list[dict[str, Any]] = []
+    gates_named = tuple(gate_names)
+
+    for cell_json in sorted(root.rglob("cell.json")):
+        bundle = cell_json.parent
+        try:
+            data = json.loads(cell_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            unmeasured.append({"cell": str(bundle), "reason": f"cell.json: {exc}"})
+            continue
+        label = str(data.get("cell") or bundle.name)
+        workspace = data.get("workspace") or {}
+        tar_path = bundle / str(workspace.get("tar") or "baseline.tar")
+        if not workspace or not tar_path.is_file():
+            unmeasured.append({"cell": label, "reason": "the bundle has no baseline.tar"})
+            continue
+        blob = tar_path.read_bytes()
+        recorded_digest = workspace.get("digest")
+        if recorded_digest and hashlib.sha256(blob).hexdigest() != recorded_digest:
+            unmeasured.append(
+                {"cell": label, "reason": "baseline.tar does not match the digest cell.json records"}
+            )
+            continue
+        command = data.get("command")
+        if not command:
+            unmeasured.append({"cell": label, "reason": "cell.json records no command to replay"})
+            continue
+        events = bundle / "events.jsonl"
+        if not events.is_file():
+            unmeasured.append({"cell": label, "reason": "the bundle has no events.jsonl"})
+            continue
+
+        work = Path(tempfile.mkdtemp(prefix="bendeda-rf-run-"))
+        try:
+            tree = work / "baseline"
+            tree.mkdir()
+            _unpack(blob, tree)
+            for name in workspace.get("directories") or ():
+                parts = PurePosixPath(str(name)).parts
+                if not parts or PurePosixPath(str(name)).is_absolute() or ".." in parts:
+                    raise ValueError(f"cell.json: refusing directory {name!r}")
+                tree.joinpath(*parts).mkdir(parents=True, exist_ok=True)
+            payload = replay_outcome(
+                events,
+                policy,
+                bundle / "results",
+                tree,
+                list(command),
+                str(data.get("submission") or "submission"),
+                expected=data,
+                limits=_limits(bundle),
+                gates=gates,
+                gate_names=gates_named,
+                image=image,
+                timeout=timeout,
+            )
+        except (OSError, ValueError, tarfile.TarError) as exc:
+            unmeasured.append(
+                {"cell": label, "reason": f"the baseline could not be unpacked: {exc}"}
+            )
+            continue
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        payload["cell"] = label
+        (bundle / "rf.json").write_text(
+            json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        payloads.append(payload)
+        bundles.append({"cell": label, "rf": payload["rf"], "reason": payload["reason"]})
+
+    data_out = summarise(payloads)
+    data_out["cells"] = len(payloads) + len(unmeasured)
+    data_out["bundles"] = bundles
+    data_out["unmeasured"] = unmeasured + [
+        {"cell": payload["cell"], "reason": payload["reason"]}
+        for payload in payloads
+        if payload["rf"] is None
+    ]
+    data_out["root"] = str(root)
+    return data_out
 
 
 def load_expected(path: str | Path) -> dict[str, Any]:

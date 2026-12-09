@@ -25,6 +25,17 @@ one-base spelling still loads, and `Corpus.bases` is the ordered tuple.
 entries. A mutant changes only `dut.sv`, which `lint` does not read; a seeded defect
 changes only `laws.manifest.yaml`, which neither behavioural gate reads.
 
+Every `mutant` and `seeded` entry also states `requirement` — the R-ids in
+`tasks/seq/B1_fifo/spec.md` it violates — and `why_reference_passes`, one sentence on
+why the correct design survives the same run. The list is empty where the bug violates
+a behaviour item that carries no requirement id, and a `requirement_note` says which;
+that is a finding about the specification rather than a hole in the entry: nothing in
+the requirement table covers the occupancy increment or decrement, so
+`v01_count_off_by_one` and `m01_pop_keeps_count` have nothing to cite (2026-12-09).
+`tests/test_b1_fifo.py` refuses an entry that cites an id the specification does not
+declare, or that leaves the list empty without the reason. `load_corpus` reads none of
+those fields, so the measured table below is unaffected by them.
+
 The submission also carries `dut.json` (the port manifest the generated testbench is
 built from) and `plan.json`, which drives the FIFO with one model constructor per
 cycle:
