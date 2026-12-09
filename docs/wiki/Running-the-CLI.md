@@ -273,18 +273,23 @@ states what is missing.
 bendeda runner plan --workspace tasks --policy tests/fixtures/proxy/policy.json \
   --events .bend-cache/events/run.jsonl     # prints docker commands, starts nothing
 bendeda runner up   --workspace tasks --policy tests/fixtures/proxy/policy.json \
-  --events .bend-cache/events/run.jsonl     # network, then proxy, then agent
+  --events .bend-cache/events/run.jsonl     # networks, proxy, egress leg, then agent
 bendeda runner check bendeda-agent --workspace tasks --oracle oracle_sealed
+bendeda runner check bendeda-policy-proxy --egress bendeda-egress
 bendeda runner down
 ```
 
-`runner up` creates an internal network, starts the proxy on it, waits for the proxy's
-`/health`, and only then creates the agent container, whose single bind mount is the
-workspace. Any failure tears down what started, so a failed `up` leaves no agent
-without its proxy. `runner check` inspects a live container and exits 1 naming each
-problem: another network, host networking, a mount that is not the workspace, or a
-mount that contains the oracle. `runner down` removes both containers and the network;
-something already gone is not a failure. Before creating anything, `up` asks the image for
+`runner up` creates the internal network (no gateway) and an ordinary bridge network
+for the proxy's egress leg, starts the proxy on the internal network, attaches the
+second leg with `docker network connect`, waits for the proxy's `/health`, and only
+then creates the agent container, whose single bind mount is the workspace and whose
+only network is the internal one. Any failure tears down what started, so a failed `up`
+leaves no agent without its proxy. `runner check` inspects a live container and exits 1
+naming each problem: another network, host networking, a mount that is not the
+workspace, or a mount that contains the oracle. With `--egress`, the container must be
+on exactly the internal network and that leg, and the leg must not itself be internal.
+`runner down` removes both containers and both networks; something already gone is not
+a failure. Before creating anything, `up` asks the image for
 its copy of `bendeda` and compares it with the checkout: a harness image built before your
 last change would otherwise fail inside the sandbox as `unrecognized arguments`, which
 reads like a bug in the command rather than a stale image. `BENDEDA_SKIP_IMAGE_CHECK=1`

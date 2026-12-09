@@ -72,6 +72,7 @@ That cell exits 0, because a spent allowance is a result rather than an incomple
   "image": "bendeda/harness:0.0.1",
   "sim_image": "bendeda/oss-cad:2026-11-20",
   "network": "bendeda-offline",
+  "egress": "bendeda-egress",
   "policy": "experiments/matrices/smoke.policy.json",
   "command": ["python", "-m", "bendeda", "--version"],
   "budgets": { "tool_calls": 40 },
@@ -84,6 +85,11 @@ That cell exits 0, because a spent allowance is a result rather than an incomple
 
 `image` is what the agent runs in; `sim_image` is what the gates simulate in. Passing one
 for both made the trace gate report a fail, because the harness image has no Verilator.
+`network` is the agent's internal leg; `egress` is the proxy's second leg, which only the
+proxy joins. They must differ, and both are recorded in the cell's `environment.json`.
+`matrices/smoke_custom_egress.json` names both explicitly, and the harness-image CI job
+runs one cell of it to check that the matrix's values reach the sandbox rather than the
+defaults.
 
 ## Corpus
 

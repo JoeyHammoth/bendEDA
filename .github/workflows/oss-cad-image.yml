@@ -52,6 +52,18 @@ jobs:
           # with --network=none (docs/offline-builds.md).
           docker build -f docker/Dockerfile.oss-cad-base -t bendeda/oss-cad-base:2026-11-20 .
           docker build --network=none -f docker/Dockerfile.oss-cad -t bendeda/oss-cad:2026-11-20 .
+      - name: The suite image's own layers match the recorded list
+        run: |
+          # One build, not two: a hosted runner starts with an empty store, so the build
+          # above is fresh. The first two layers belong to the toolchain base, which is
+          # rebuilt from Debian's archive on every run and moves when its packages do;
+          # the record exempts them with `base_layers`. What is compared is the layers
+          # this Dockerfile writes, which come from the staged archive. A red check here
+          # means either the Dockerfile changed or the extraction has started depending
+          # on the base; docker/layers.lock's history says which was true before.
+          python3 tools/check_image_reproducible.py docker/Dockerfile.oss-cad \
+            --image bendeda/oss-cad:2026-11-20 \
+            --baseline docker/layers.lock
       - name: The tools answer with their versions
         run: |
           docker run --rm bendeda/oss-cad:2026-11-20 yosys -V

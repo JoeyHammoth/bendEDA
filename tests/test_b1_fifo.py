@@ -20,6 +20,7 @@ Tested properties:
 
 from __future__ import annotations
 
+import json
 import re
 
 import os
@@ -151,6 +152,39 @@ class TestPackageChecks(unittest.TestCase):
         self.assertNotIn("ALL PROOFS CHECK", output)
         self.assertIn("expected", output)
         self.assertIn("observed", output)
+
+
+class TestCorpusDeclaration(unittest.TestCase):
+    """A calibration entry that does not say what it violates cannot be judged."""
+
+    def setUp(self) -> None:
+        self.base = ROOT / "experiments" / "corpus" / "b1_fifo_rtl"
+        self.corpus = json.loads((self.base / "corpus.json").read_text(encoding="utf-8"))
+        spec = (TASK / "spec.md").read_text(encoding="utf-8")
+        self.known = set(re.findall(r"^\| (R\d+) \|", spec, re.M))
+
+    def test_the_specification_declares_the_requirements_the_entries_cite(self) -> None:
+        self.assertIn("R1", self.known)
+        self.assertIn("R13", self.known)
+
+    def test_every_mutated_entry_names_a_requirement_or_says_why_not(self) -> None:
+        mutated = [e for e in self.corpus["entries"] if e["kind"] != "correct"]
+        self.assertTrue(mutated, "a corpus with no mutant or seeded entry calibrates nothing")
+        for entry in mutated:
+            self.assertIn("requirement", entry, entry["id"])
+            self.assertIn("why_reference_passes", entry, entry["id"])
+            for requirement in entry["requirement"]:
+                self.assertIn(requirement, self.known, entry["id"])
+            if not entry["requirement"]:
+                self.assertIn(
+                    "requirement_note",
+                    entry,
+                    f"{entry['id']}: an empty requirement list needs the reason it is empty",
+                )
+
+    def test_every_entry_directory_exists(self) -> None:
+        for entry in self.corpus["entries"]:
+            self.assertTrue((self.base / entry["artifacts"]).is_dir(), entry["id"])
 
 
 if __name__ == "__main__":

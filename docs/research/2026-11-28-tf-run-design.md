@@ -271,6 +271,155 @@ the two count laws fail, the rest do not fire on a defect outside their claim.
 Both mutant rows also report unplanned firings (11 and 10). On the mutant that is
 the design diverging from the model upstream of the cycle the plan names, not a
 translation defect; the run reports it and cannot yet tell the two apart from the
-trace alone. The mutant run is 500 traces rather than the 10,000-trace admission
-run, because the definition specifies one engineered mutant and the corpus does not
-ship a trace set per mutant; scaling it is the same command with `--traces 10000`.
+trace alone. The 500-trace run was a cost-driven substitute; the admission-scale
+control is below.
+
+**The 10,000-trace mutant control, measured (2026-12-06).** A first attempt with
+`--traces 10000 --batch 250` on this Windows host was stopped before it wrote a
+report: the cost was file I/O, not simulation, because ten stimulus or result copies
+through the Docker Desktop bind mount took 1.58 s (about 0.16 s per file) while ten
+8-cycle simulator processes took 0.025 s in total. On a native Linux filesystem the
+control finished in minutes with `--batch 512`, and it now reads: 10,000 traces x 8 cycles, seed 20261128, 19/19 laws exercised, 274,236
+comparable law-cycles, mean 0.9107, min 0.1512, exit 1. FIFO-F-06 has 384 agreed and
+2,156 disagreed in 2,540 comparable cycles (`tf = 0.1512`, 310 unplanned);
+FIFO-F-16 has 289 agreed and 1,619 disagreed in 1,908 (`tf = 0.1515`, 209
+unplanned); the other 17 laws are 1.0000 on every comparable cycle. That is the same
+shape as the 500-trace run, at the size the definition specifies: two count laws
+fail, the rest do not fire on a defect outside their claim.
+
+The run used `bendeda/oss-cad:2026-11-20` at
+`sha256:b913eeab1feee5edeb74fc88c52d46d49dee2c67a6c2a7dae27c43e4b20b615b` (the digest
+recorded in its report). The control is exit 1 by design — a green gate on this mutant
+would be the defect — so it was executed once for the record rather than added to the
+per-pull-request CI jobs.
+
+**Both controls in one job (2026-12-06).** The mutant control above and the reference
+10,000-trace run before it were recorded on different hosts, so their reports cite
+different `image_id`s: the pair shared a command and a seed, not a toolchain. The
+`tf-control` workflow builds the pinned suite image once, runs both halves against it,
+and hands the two reports to `tools/compare_tf_controls.py`, which refuses the pair
+unless task, traces, seed, cycles and image agree, then checks that the two controls
+have the opposite shapes they are supposed to have. Measured in one `ubuntu-latest`
+job, 10,000 traces x 8 cycles, seed 20261128, image
+`sha256:1002428704...` (the digest both reports record): the reference exits 0 with mean
+1.0000 and min 1.0000 over 343,068 comparable law-cycles, the mutant exits 1 with mean
+0.9107 and min 0.1512 over 274,236, and the comparison's verdict is `expected` with no
+problems. The mutant's numbers are identical to the run above, measured in a different
+build of the same image — the metric is deterministic in seed and trace count, which is
+what makes the pair comparable at all.
+
+The workflow is `workflow_dispatch`-only, because the mutant exits 1 by design and a
+required per-pull-request check would either block every merge or lie about the run.
+The first record was triggered from a throwaway branch that added a `push` filter,
+because the web interface offers dispatch only for a workflow on the default branch;
+that branch was deleted afterwards. The REST endpoint is not so restricted: dispatching
+`{"ref": "agent/eda-gates-dual-home"}` against workflow `442942971` started run
+`47648839883` at `7938a9b` before the merge, and it finished green in about four and a
+half minutes with the identical numbers — reference mean and min 1.0000 over 343,068
+comparable law-cycles, mutant mean 0.9107 and min 0.1512 over 274,236, FIFO-F-06 at
+0.1512 and FIFO-F-16 at 0.1515, verdict `expected` — on a freshly built image at
+`sha256:ec024ea6...`. The numbers survive a different build of the image, so the pair
+measures the design and not the container.
+
+The two reports and the comparison document of the first run are attached to the draft
+release `evidence/tf-controls-2026-12-06`; publishing it is the repository owner's call,
+not the agent's. The record itself is run `47646257359`
+(<https://github.com/JoeyHammoth/bendEDA/actions/runs/47646257359>) and its dispatched
+rerun `47648839883`
+(<https://github.com/JoeyHammoth/bendEDA/actions/runs/47648839883>).
+
+A third dispatch, `47656309985`
+(<https://github.com/JoeyHammoth/bendEDA/actions/runs/47656309985>), is the first whose
+reports carry `image_archive`: 10,000 traces x 8 cycles against
+`bendeda/oss-cad:2026-11-20@sha256:c528b321...`, which records
+`oss-cad-suite-linux-x64-20261120.tgz` at `6e200a57...` — the digest
+`docker/versions.lock` pins. Reference 1.0000/1.0000, mutant 0.9107/0.1512, verdict
+`expected` with no problems: the marker names the inputs and leaves the metric where it
+was.
+
+**Why two builds' `image_id`s differ (2026-12-06).** A report's `image_id` is
+`docker image inspect --format '{{.Id}}'`, not a digest of the filesystem. Measured on
+the development host (Docker 29.9.3, containerd snapshotter), a bare
+`FROM debian:bookworm-slim` built twice seconds apart produced two ids (`4e8f6f07...`
+and `6bab256a...`) over an identical layer set and an identical config: the id also
+covers the build's own identity, so it cannot match across builds. The suite's toolchain
+base was not reproducible either — the paragraph below records what changed on
+2026-12-07 — so two `--no-cache` builds of `docker/Dockerfile.oss-cad-base` minutes
+apart disagreed at layer 1, the `apt-get install` layer (`40105453...` against
+`a1a2e05d...`, image sizes 516,260,756 and 516,260,842 bytes), because the installed
+files carried the install time as their mtime. The suite image was built `FROM` that
+base in every job, so its layers moved with it; the four ids the recorded runs cite
+(`41aa2359...`, `b913eeab...`, `1002428704...`, `ec024ea6...`) are four builds of one
+Dockerfile.
+
+That is why the comparison treats `image_id` as a within-job binding and nothing more:
+both halves share one build, so a mismatch there means the pair is not an experiment,
+while across builds the tie is the seed, the trace count and the metric. The mutant's
+numbers have now repeated across three builds (mean 0.9107, min 0.1512) and the
+reference has returned 1.0000/1.0000 in all three.
+
+**What a report names instead (2026-12-07).** An id that cannot survive a rebuild is the
+wrong fact to cite, so the report now carries a second one that can: `image_archive`,
+the archive name and sha256 that `docker/Dockerfile.oss-cad` writes into the image and
+`tf run` reads back out of it with `docker run --entrypoint cat`. Two builds of one
+Dockerfile now agree on the archive and disagree on the id, which is what "the same
+simulator" should have meant; `tools/compare_tf_controls.py` refuses a pair whose
+`image_archive` differs, and an image built before the marker reports `null` rather than
+repeating the repository's pin as if the image had confirmed it.
+
+The toolchain base is reproducible as well. Pinned by Debian digest and with every mtime
+newer than `SOURCE_DATE_EPOCH` normalised — apt's logs and `ldconfig`'s aux-cache
+removed for the same reason — two `--no-cache` builds two minutes apart produced
+identical layers (`sha256:60622903...`, `sha256:614f4a96...`), identical config and the
+same 518,079,933-byte size. Their ids still differ (`0a8a9cf5...`, `d98e8ecc...`)
+because the id covers the build's creation time; `docs/offline-builds.md` records the
+measurement and the one file that used to differ inside the layer. Two more builds of those
+layers, from a fresh apt fetch the same day, read 518,079,933 again, and one other build
+read 518,084,029 — so `size` is not a content digest: it tracks the config, and the figure
+is printed rather than compared.
+
+**The suite image's layers, measured (2026-12-07).** As the Dockerfile was first written
+the suite image's own layer was neither measured nor reproducible. One `--no-cache` build
+produced seven layers — the base's two (`sha256:60622903...`, `sha256:ddb4aa62...`), then
+the suite's own `sha256:0959f2fd...`, `sha256:b8222f3a...`, `sha256:9989e108...`,
+`sha256:04d816ed...` and the empty diff, with config `sha256:e2c3987c...` and 7,254,825,958
+bytes — and four attempts to export a second 7.2 GB image stalled at `exporting layers`
+with the builder idle, the last of them to an OCI layout rather than the image store, so
+the store was not the cause. A cheaper experiment answered the layer question without that
+export: two builds of a Dockerfile whose only step is `COPY docker/archives/` differ at
+that layer (`sha256:32c1c1b8...`/`sha256:45f9da10...`), and the two tars differ only in the
+mtimes of the directories Docker creates. A `COPY` is therefore a layer no later step can
+normalise, so the archive is now bind-mounted and the extraction, the tool checks and the
+mtime rewrite share one `RUN`. The suite built twice over one fresh base then gave one
+list — `sha256:60622903...`, `sha256:614f4a96...`, `sha256:b2843921...`, `sha256:aca937f8...`,
+`sha256:5f70bf18...` (empty) at 3,873,853,706 bytes — which is what `docker/layers.lock`
+records, with the two base layers exempted by `base_layers: 2` because a base rebuilt from
+Debian's archive moves them. The cross-build tie a report cites is the archive digest, a
+property of the inputs; the layer list is what a rebuild promises, and it is now measured
+rather than argued.
+
+### Reproducing the 10,000-trace mutant control
+
+The same pair is what the `tf-control` workflow runs on demand: dispatch it, and the
+job builds the image, runs both halves in it, compares them, and uploads the three
+documents as artifacts — no local filesystem copy of the suite required. Run it locally
+from a checkout whose workspace lives on a native Linux filesystem (not a bind-mounted
+Windows directory, which is where the 0.16 s-per-file cost came from):
+
+```bash
+python tools/fetch_bend.py
+# Bun 1.4.5 on PATH, and the pinned sources fetched above:
+export BENDEDA_BUN=bun
+export BENDEDA_BEND_CLI=.bend-cache/bend-2.0.40/bend2/main.ts
+
+python -m bendeda tf run tasks/seq/B1_fifo \
+  --dut experiments/corpus/b1_fifo_rtl/mutant/m01_pop_keeps_count/dut.sv \
+  --spec experiments/corpus/b1_fifo_rtl/submission/dut.json \
+  --traces 10000 --batch 512 \
+  --out .bend-cache/tf_mutant_10000.json
+```
+
+The measured result is the control above: exit 1, mean 0.9107, min 0.1512, with
+FIFO-F-06 and FIFO-F-16 below 0.2 and the other 17 laws at 1.0000. A run on a
+bind-mounted Windows workspace reproduces the same verdicts, but the result copy costs
+about 0.16 s per file there, which is why this command belongs on a native filesystem.

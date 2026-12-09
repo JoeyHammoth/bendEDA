@@ -32,79 +32,129 @@
       "id": "m01_pop_keeps_count",
       "kind": "mutant",
       "artifacts": "mutant/m01_pop_keeps_count",
-      "note": "a pop from full promotes the second element but leaves the occupancy at depth (formal)"
+      "note": "a pop from full promotes the second element but leaves the occupancy at depth (formal)",
+      "requirement": [],
+      "requirement_note": "behaviour item 3 says a pop decreases the occupancy, but no requirement id covers the decrement; R1 only bounds it, and DEPTH is still in range",
+      "why_reference_passes": "the reference decrements the count on that pop, so the second element becomes the head and the FIFO reports D-1"
     },
     {
       "id": "m02_pushpop_full_push_wins",
       "kind": "mutant",
       "artifacts": "mutant/m02_pushpop_full_push_wins",
-      "note": "at full a simultaneous push is granted and the pop dropped (formal)"
+      "note": "at full a simultaneous push is granted and the pop dropped (formal)",
+      "requirement": [
+        "R10"
+      ],
+      "why_reference_passes": "the reference ignores the push when full, so the pop still lands and the count falls to D-1"
     },
     {
       "id": "m03_pushpop_half_wrong_head",
       "kind": "mutant",
       "artifacts": "mutant/m03_pushpop_half_wrong_head",
-      "note": "at occupancy one a push/pop pair keeps the popped head instead of the pushed datum (formal)"
+      "note": "at occupancy one a push/pop pair keeps the popped head instead of the pushed datum (formal)",
+      "requirement": [
+        "R4"
+      ],
+      "why_reference_passes": "the reference takes din on a mid-occupancy push/pop pair, so the datum pushed is the one left behind"
     },
     {
       "id": "s01_ghost_law",
       "kind": "seeded",
       "artifacts": "seeded/s01_ghost_law",
-      "note": "a manifest entry with no law behind it (lint L002)"
+      "note": "a manifest entry with no law behind it (lint L002)",
+      "requirement": [],
+      "requirement_note": "a manifest entry with no law behind it is a package defect; no requirement describes it",
+      "why_reference_passes": "the reference manifest lists only laws that exist, so the same lint run passes it"
     },
     {
       "id": "s02_untraceable",
       "kind": "seeded",
       "artifacts": "seeded/s02_untraceable",
-      "note": "a law maps to no requirement (lint L003)"
+      "note": "a law maps to no requirement (lint L003)",
+      "requirement": [],
+      "requirement_note": "a law that maps to no requirement is a package defect; the requirement table is the thing it fails to cite",
+      "why_reference_passes": "every reference law cites a requirement, so the same lint run passes it"
     },
     {
       "id": "s03_stale_hash",
       "kind": "seeded",
       "artifacts": "seeded/s03_stale_hash",
-      "note": "a declared artifact hash no longer matches its file (lint L014)"
+      "note": "a declared artifact hash no longer matches its file (lint L014)",
+      "requirement": [],
+      "requirement_note": "a declared artifact hash that no longer matches its file is a package defect about the sidecar, not the behaviour",
+      "why_reference_passes": "the reference sidecar's hashes match its files, so the same lint run passes it"
     },
     {
       "id": "v01_count_off_by_one",
       "kind": "seeded",
       "artifacts": "seeded/v01_count_off_by_one",
-      "note": "M_COUNT_OFF_BY_ONE: the first push lands at occupancy two (trace, formal)"
+      "note": "M_COUNT_OFF_BY_ONE: the first push lands at occupancy two (trace, formal)",
+      "requirement": [],
+      "requirement_note": "behaviour item 2 says a push increases the occupancy by one, but no requirement id covers the increment",
+      "why_reference_passes": "the reference increments by one, so one push leaves the FIFO half-full with empty low"
     },
     {
       "id": "v02_no_full_guard",
       "kind": "seeded",
       "artifacts": "seeded/v02_no_full_guard",
-      "note": "M_NO_FULL_GUARD: a push into a full queue is accepted (trace, formal)"
+      "note": "M_NO_FULL_GUARD: a push into a full queue is accepted (trace, formal)",
+      "requirement": [
+        "R2"
+      ],
+      "why_reference_passes": "the reference ignores a push when full, so the oldest element stays at the head"
     },
     {
       "id": "v03_no_empty_guard",
       "kind": "seeded",
       "artifacts": "seeded/v03_no_empty_guard",
-      "note": "M_NO_EMPTY_GUARD: a pop from an empty queue underflows the occupancy (trace, formal)"
+      "note": "M_NO_EMPTY_GUARD: a pop from an empty queue underflows the occupancy (trace, formal)",
+      "requirement": [
+        "R3",
+        "R1"
+      ],
+      "why_reference_passes": "the reference ignores a pop when empty, so the count stays 0 instead of wrapping to 3"
     },
     {
       "id": "v04_push_wins_when_full",
       "kind": "seeded",
       "artifacts": "seeded/v04_push_wins_when_full",
-      "note": "M_PUSH_WINS_WHEN_FULL: at full the push is granted and the pop dropped (trace, formal)"
+      "note": "M_PUSH_WINS_WHEN_FULL: at full the push is granted and the pop dropped (trace, formal)",
+      "requirement": [
+        "R10"
+      ],
+      "why_reference_passes": "the reference gives the full case to the pop, so the count falls to D-1 and the second element becomes the head"
     },
     {
       "id": "v05_pop_wins_when_empty",
       "kind": "seeded",
       "artifacts": "seeded/v05_pop_wins_when_empty",
-      "note": "M_POP_WINS_WHEN_EMPTY: at empty the pop drops the push (trace, formal)"
+      "note": "M_POP_WINS_WHEN_EMPTY: at empty the pop drops the push (trace, formal)",
+      "requirement": [
+        "R11"
+      ],
+      "why_reference_passes": "the reference accepts the push when empty, so the datum is kept and the count becomes 1"
     },
     {
       "id": "v06_lifo_shift",
       "kind": "seeded",
       "artifacts": "seeded/v06_lifo_shift",
-      "note": "M_LIFO_SHIFT: the newest element reaches the head (trace, formal)"
+      "note": "M_LIFO_SHIFT: the newest element reaches the head (trace, formal)",
+      "requirement": [
+        "R5",
+        "R9"
+      ],
+      "why_reference_passes": "the reference appends at the tail, so the head stays the first element pushed and dout shows it"
     },
     {
       "id": "v07_flag_latency",
       "kind": "seeded",
       "artifacts": "seeded/v07_flag_latency",
-      "note": "M_FLAG_LATENCY: full and empty lag the occupancy by a cycle (formal only)"
+      "note": "M_FLAG_LATENCY: full and empty lag the occupancy by a cycle (formal only)",
+      "requirement": [
+        "R6",
+        "R7"
+      ],
+      "why_reference_passes": "the reference drives full and empty combinationally from the count, so both flags are right in the cycle the occupancy changes"
     }
   ]
 }

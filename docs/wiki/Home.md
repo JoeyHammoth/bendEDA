@@ -32,5 +32,5 @@ Agent-written hardware designs look plausible without being correct, and formal 
 
 - [Repository](https://github.com/JoeyHammoth/bendEDA)
 - [Documentation site](https://joeyhammoth.github.io/bendEDA/)
-- [Project board](https://github.com/users/JoeyHammoth/projects/8)
+- [Issues](https://github.com/JoeyHammoth/bendEDA/issues)
 - [Design document](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md)

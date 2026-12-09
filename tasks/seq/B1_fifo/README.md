@@ -58,7 +58,7 @@ values.
 | **LA4** design discrimination | **pass (corpus)** | `experiments/corpus/b1_fifo_rtl`: GS 1.000 (mutant 3/3, seeded 10/10), GSp 1.000 (3/3 correct); seven of the eight declared variants have entries, the eighth is recorded as unobservable |
 | **LA5** implementation neutrality | partial | three structurally different FIFOs are accepted by the same `lint` and `formal`, but one session wrote all three |
 | **LA6** coverage and parity | skip | C2 is provisional; parity would be confounded |
-| **LA7** translation fidelity | skip | both sides now run separately: the model side is 19 rows over 1,000 traces x 8 cycles with zero disagreements (`bendeda/tf.py`), and the RTL side is an assertion-observing Verilator bench (`bendeda/tf_rtl.py`) that is clean on the reference and fires `p_pop_full_count` / `p_pop_full_next_head` at cycle 2 on `m01` / `v06`. They are not joined, so TF is still not a number; design and remaining steps are `docs/research/2026-11-28-tf-run-design.md` |
+| **LA7** translation fidelity | **pass on the reference; the `m01` control fails as intended** | 10,000 traces x 8 cycles, seed 20261128 on the reference submission: all 19 laws exercised, 343,068 comparable law-cycles, mean 1.0000, min 1.0000, exit 0. On `m01_pop_keeps_count`, the 10,000-trace control (same command, seed 20261128, on a native Linux filesystem): 19/19 laws exercised, 274,236 comparable law-cycles, mean 0.9107, min 0.1512, exit 1 — FIFO-F-06 `tf = 0.151` (384 agreed / 2,156 disagreed / 310 unplanned) and FIFO-F-16 `tf = 0.152` (289/1,619/209), the other 17 laws 1.0000. The 500-trace run on the same mutant agrees (mean 0.9141, min 0.1791). Both halves were re-run in one job on one image digest (the `tf-control` workflow): reference mean 1.0000, mutant mean 0.9107, comparison verdict `expected` — run [`47646257359`](https://github.com/JoeyHammoth/bendEDA/actions/runs/47646257359) and its dispatch rerun [`47648839883`](https://github.com/JoeyHammoth/bendEDA/actions/runs/47648839883), reports on the draft release `evidence/tf-controls-2026-12-06`. Design, both measurements and the reproducing command: `docs/research/2026-11-28-tf-run-design.md` |
 | **LA8** provability cap | **pass** | longest reference proof is 8 lines; no law needs induction |
 | **LA9** independence | skip | one session wrote every artifact |
 
@@ -153,12 +153,15 @@ close by evaluation here.
   LC(C3) parity is confounded and must not be reported.
 - **The oracle pack and the seeded-bug corpus.** No OAA artifact exists, so
   LA4/LA5 cannot run and `variants.yaml` declares its generator rather than
-  implementing it.
+  implementing it. The plan is `docs/research/2026-12-09-b1-oracle-and-bug-corpus-plan.md`
+  (2026-12-09): what the pack contains, the read list the proxy can log, and why the
+  corpus is the artifact to write first.
 - **SVA coverage.** `props_locked.sv` is now written in the subset the pinned Yosys
   parses, elaborates, and its BMC job passes on a reference FIFO; `props_c2.sv` is
-  still unelaborated. Elaboration is not LA7: no TF traces are computed, so translation
-  fidelity remains unmeasured, and the `.sby` job is run against a scratch reference,
-  not against a scored submission. One translation defect found by the corpus is fixed:
+  still unelaborated. Elaboration is not LA7: translation fidelity is measured
+  separately by `bendeda tf run` over the reference and the mutant (LA7 row); what is
+  still unmeasured is `props_c2.sv`, and the `.sby` job is run against a scratch
+  reference, not against a scored submission. One translation defect found by the corpus is fixed:
   the two ordering laws used to compare `dout` with the implementation's own `second_q`,
   which is the abstraction map's `b` under another name, so a design that stored the
   wrong datum there satisfied its own law. They now miter a shadow transcription of

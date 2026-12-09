@@ -136,6 +136,29 @@ class TestBenchSource(unittest.TestCase):
             )
 
 
+class TestArchiveMarker(unittest.TestCase):
+    """The archive a report cites has to come from the image, not from the tag."""
+
+    def test_a_marker_line_is_read(self) -> None:
+        sha = "6e200a57cb7cc47a8a1a4772e3feda3777917edcb3fa5e8ee5743d962d265a7e"
+        self.assertEqual(
+            tf_rtl.parse_archive_marker(f"oss-cad-suite-linux-x64-20261120.tgz {sha}\n"),
+            {"name": "oss-cad-suite-linux-x64-20261120.tgz", "sha256": sha},
+        )
+
+    def test_an_image_without_the_marker_records_nothing(self) -> None:
+        self.assertIsNone(tf_rtl.parse_archive_marker(""))
+        self.assertIsNone(
+            tf_rtl.parse_archive_marker(
+                "cat: /opt/oss-cad-suite/.bendeda-archive: No such file or directory"
+            )
+        )
+
+    def test_a_truncated_digest_is_not_a_digest(self) -> None:
+        self.assertIsNone(tf_rtl.parse_archive_marker("suite.tgz " + "a" * 63))
+        self.assertIsNone(tf_rtl.parse_archive_marker("suite.tgz " + "Z" * 64))
+
+
 class TestCorpusAssertions(unittest.TestCase):
     """The measured control: clean on the reference, named failure on the variants."""
 

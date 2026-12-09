@@ -6,9 +6,15 @@
 # installed from the bookworm archive: base images are pulled once, before the
 # build, and `docker/versions.lock` records which ones. The Python package installs
 # with `--no-build-isolation`, so pip does not fetch a build backend either.
-FROM node:20-bookworm-slim AS node
+#
+# Both bases are pinned by digest, not by tag: `20-bookworm-slim` and
+# `3.12-slim-bookworm` are moving names, and a tag that moves changes the harness under
+# a gate that cites it. The digests are the ones `docker/versions.lock` records under
+# `offline_bases`; CI pulls them by digest before the build, which is what lets the
+# build itself find them with no network.
+FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS node
 
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm@sha256:b1233897230b2046795042a642dc2a1849774c60469bb57d1a90622b501443a0
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

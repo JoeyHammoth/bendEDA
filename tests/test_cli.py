@@ -74,6 +74,10 @@ class TestRunMatrix(unittest.TestCase):
         self.assertEqual(code, EXIT_OK, msg=err)
         self.assertIn("C0-toy_counter-s1", out)
         self.assertIn("nothing was executed", out)
+        # The smoke matrix declares `network` but not `egress`; the dry run shows
+        # both legs the cell would actually be created on.
+        self.assertIn('"network": "bendeda-offline"', out)
+        self.assertIn('"egress": "bendeda-egress"', out)
 
 
 class TestWorkingCommands(unittest.TestCase):
