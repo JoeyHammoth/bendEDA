@@ -482,6 +482,10 @@ writes `submission_sha256` in `cell.json`, so a cell carries its own expectation
   itself, and a workspace mutated in place leaves no pristine baseline in the bundle:
   `rf --summary` averages the cells that were replayed, not every cell of the matrix.
   `O` is still not reproduced here, because the pack is scored on another host.
+  Designed 2026-12-09 in `docs/research/2026-12-09-matrix-rf-design.md`: a cell gets a
+  copy, the bundle carries `baseline.tar` and the submission, and `rf --run` replays
+  every cell. Not implemented; `run` still leaves both ends of the run out of the
+  bundle.
 - **A private-address check for `net`.** The policy is the allowlist; there is no
   resolution-time filter for loopback, link-local or metadata addresses.
 - **Running the oracle pack here.** `run` cannot compute `O`; it stays absent until the

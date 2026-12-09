@@ -31,6 +31,8 @@ are dated because a note is a report on a moment, not a description of the prese
 | [`2026-11-24-sealed-oracle.md`](research/2026-11-24-sealed-oracle.md) | deterministic archive, Merkle commitment, verification without a key |
 | [`2026-11-28-tf-run-design.md`](research/2026-11-28-tf-run-design.md) | what `tf run` has to compute, and what each of its four steps measured |
 | [`2026-11-28-tool-replay-design.md`](research/2026-11-28-tool-replay-design.md) | why a replay records tool results instead of re-running tools, and the four levels of "reproduced" |
+| [`2026-12-09-matrix-rf-design.md`](research/2026-12-09-matrix-rf-design.md) | why a run bundle has no baseline or submission today, and the copy-and-snapshot that makes RF over a matrix computable |
+| [`2026-12-09-b1-oracle-and-bug-corpus-plan.md`](research/2026-12-09-b1-oracle-and-bug-corpus-plan.md) | the two OAA artifacts B1 is missing, and what "independent" can be measured against |
 
 ## Where a change goes
 

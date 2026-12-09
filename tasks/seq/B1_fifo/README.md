@@ -153,7 +153,9 @@ close by evaluation here.
   LC(C3) parity is confounded and must not be reported.
 - **The oracle pack and the seeded-bug corpus.** No OAA artifact exists, so
   LA4/LA5 cannot run and `variants.yaml` declares its generator rather than
-  implementing it.
+  implementing it. The plan is `docs/research/2026-12-09-b1-oracle-and-bug-corpus-plan.md`
+  (2026-12-09): what the pack contains, the read list the proxy can log, and why the
+  corpus is the artifact to write first.
 - **SVA coverage.** `props_locked.sv` is now written in the subset the pinned Yosys
   parses, elaborates, and its BMC job passes on a reference FIFO; `props_c2.sv` is
   still unelaborated. Elaboration is not LA7: translation fidelity is measured
