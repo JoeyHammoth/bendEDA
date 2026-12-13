@@ -71,7 +71,7 @@ class TestBenchSource(unittest.TestCase):
         self.declared = tf_rtl.declared_assertions(PROPS)
 
     def test_the_pack_declares_every_assertion_the_manifest_translates(self) -> None:
-        self.assertEqual(len(self.declared), 19)
+        self.assertEqual(len(self.declared), 21)
         self.assertIn("p_pop_full_count", self.declared)
         self.assertIn("p_pop_full_next_head", self.declared)
         # Both directions: a label the manifest claims but the pack does not carry

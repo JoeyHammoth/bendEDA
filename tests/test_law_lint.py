@@ -241,7 +241,7 @@ class TestB1FidelityPlans(unittest.TestCase):
 
     def test_every_translated_law_declares_a_well_formed_plan(self) -> None:
         translated = [e for e in self.manifest.laws if e.translation and e.translation.get("sva")]
-        self.assertEqual(len(translated), 19)
+        self.assertEqual(len(translated), 21)
         for entry in translated:
             self.assertIn("fidelity_plan", entry.translation, msg=entry.name)
             self.assertEqual(
