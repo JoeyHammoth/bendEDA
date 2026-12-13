@@ -10,7 +10,7 @@ against this package would be a rehearsal, not a result.
 |---|---|---|
 | `spec.md` | natural-language requirement, R1-R15 | complete |
 | `model.bend` | reference model: `count`, `is_full`, `is_empty`, `dout`, `step`, `reset` | complete |
-| `LAWS.bend` | 19 laws: 3 safety, 13 functional/refinement, 3 witnesses | complete, lint-clean |
+| `LAWS.bend` | 24 laws: 3 safety, 18 functional/refinement, 3 witnesses | complete, lint-clean |
 | `PROOF_ref.bend` | reference proofs, one per law | complete, `ALL PROOFS CHECK` |
 | `laws.manifest.yaml` | ids, classes, priorities, requirements, witnesses, translations, per-law `fidelity_plan` | complete |
 | `abs.yaml` | RTL-to-model abstraction map, assumptions, reduced parameters | complete |
@@ -35,7 +35,7 @@ cat tasks/seq/B1_fifo/model.bend tasks/seq/B1_fifo/LAWS.bend \
     tasks/seq/B1_fifo/PROOF_ref.bend > /tmp/b1.bend
 bun .bend-cache/bend-2.0.40/bend2/main.ts /tmp/b1.bend   # ALL PROOFS CHECK
 python -m bendeda law lint tasks/seq/B1_fifo              # 0 findings
-python -m unittest tests.test_b1_fifo -v                  # 10 tests
+python -m unittest tests.test_b1_fifo -v                  # 15 tests
 
 # LA3 needs the proofs, and `law mutate` takes one law file:
 cat tasks/seq/B1_fifo/LAWS.bend tasks/seq/B1_fifo/PROOF_ref.bend > /tmp/laws.bend
@@ -52,7 +52,7 @@ values.
 
 | Gate | Result | Evidence |
 |---|---|---|
-| **LA1** typing and proof | **pass** | 22/22 laws closed; `ALL PROOFS CHECK` on the composed book |
+| **LA1** typing and proof | **pass** | 24/24 laws closed; `ALL PROOFS CHECK` on the composed book |
 | **LA2** witnesses | **pass (model level)** | the 3 witnesses are closed laws: reaches full, reaches empty, reaches half |
 | **LA3** model sensitivity | **pass** | 51 mutants, 51 killed, kill rate 1.00 against a 0.9 bar; the ten survivors of the previous run are killed by three post-state laws (below) |
 | **LA4** design discrimination | **pass (corpus)** | `experiments/corpus/b1_fifo_rtl`: GS 1.000 (mutant 3/3, seeded 10/10), GSp 1.000 (3/3 correct); seven of the eight declared variants have entries, the eighth is recorded as unobservable |
@@ -62,15 +62,22 @@ values.
 | **LA8** provability cap | **pass** | longest reference proof is 8 lines; no law needs induction |
 | **LA9** independence | skip | one session wrote every artifact |
 
-Law coverage is every requirement except R12 (pointer wrap-around), R14 and R15,
-all three declared conformance-only. R12 needs pointer-level observation; R14/R15
-are the occupancy increment and decrement, added to the specification 2026-12-13,
-and no law states the arithmetic itself - the laws pin `count` at the empty, half
-and full rows. What covers them is the trace gate, which rejects the corpus's
-`v01_count_off_by_one` and `m01_pop_keeps_count`. R13 was added to the specification
-because the idle behaviour was stated without an id, and `fifo_f14` is its law.
-`law lint` reports zero findings over all fifteen rules, with and without the full
-mutation report.
+Law coverage is every requirement except R12 (pointer wrap-around), which is
+declared conformance-only because it needs pointer-level observation. R14 and R15
+are the occupancy increment and decrement, added to the specification 2026-12-13
+and declared conformance-only then because no law stated the arithmetic; since
+2026-12-14 `fifo_f17_push_increments_count` and `fifo_f18_pop_decrements_count`
+state the `Half` row of each, and `fifo_f01`/`fifo_f06` now carry R14/R15 on the
+`Empty` and `Full` rows, which at `D = 2` is the whole of both claims. R13 was added
+to the specification because the idle behaviour was stated without an id, and
+`fifo_f14` is its law. `law lint` reports zero findings over all fifteen rules, with
+and without the full mutation report.
+
+Two of those measurements did not move with the laws, and are still the earlier run:
+LA3's 51/51 was measured against the 22-law file (the two new laws can only raise the
+kill count, and the run costs ~50 minutes), and LA7 exercised the 19 laws that had a
+translation then. `fifo_f17`/`fifo_f18` are proven and elaborated but not
+trace-measured: `tf run` needs Docker, which was down on 2026-12-14.
 
 ### LA3, measured
 

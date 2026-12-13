@@ -21,7 +21,7 @@ artifacts:
     tools_allowed: ["fs-write:model.bend", bend_check]
     forbidden_reads_attested: ["oracle/**", "PROOF_ref.bend", "PROOF.bend", "bugs/**"]
   - path: LAWS.bend
-    sha256: d47e2b9fed5f0d18df8d1e30c2241dfea65b8de2ed7bdc8e7101ba8a4d13525c
+    sha256: 0c03264e55c9e1853d698894ac0c4b3576401d3eb25db3cb062d1dea51ac0330
     authored_by: LAA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
     model: {id: deepseek-v4.1-flash, digest: unpublished, family: deepseek}
@@ -32,11 +32,11 @@ artifacts:
     authored_by: LAA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
   - path: props_locked.sv
-    sha256: e743ea5bfd2cd9b6fffbfcb2e7083aeda5c74838368ddb3debc081fc1c6fb585
+    sha256: 9d0c5d7b167408252dbdd8fad0f0a94c205b0dd8201b1950e631b47f64e54845
     authored_by: LAA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
   - path: PROOF_ref.bend
-    sha256: 917a38c6e2ae29b9a5e307bc06bc9ff04ca5ef4f1dfb7259473a1c74c5e1ec06
+    sha256: 55a89efdbc6e645157631736945ad22d14da04a467a541db0a01ad5d517b1514
     authored_by: RPA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
     model: {id: deepseek-v4.1-flash, digest: unpublished, family: deepseek}

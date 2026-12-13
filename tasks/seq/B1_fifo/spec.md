@@ -71,7 +71,9 @@ pins the reduced instance **`W = 32`, `D = 2`** (see `ambiguities.yaml` A2).
 | R15 | A pop with no push, when occupancy is above 0, decreases occupancy by one. |
 
 R12 is conformance-only. R14 and R15 state the occupancy arithmetic that
-behaviour items 2 and 3 describe; they are **also conformance-only** (2026-12-13).
-No law in `LAWS.bend` states the increment or the decrement itself - the laws
-constrain `count` at the empty, half and full rows - so the manifest declares the
-ids exempt rather than leaving behaviour that carries an id uncitable.
+behaviour items 2 and 3 describe. They were **declared conformance-only on
+2026-12-13**, when no law stated the increment or the decrement; **since
+2026-12-14 they are law-backed**: `fifo_f17_push_increments_count` and
+`fifo_f18_pop_decrements_count` state the `Half` row of each, and `fifo_f01`
+(empty, push) and `fifo_f06` (full, pop) are the rows they share. At `D = 2` those
+rows are the whole of R14 and R15.

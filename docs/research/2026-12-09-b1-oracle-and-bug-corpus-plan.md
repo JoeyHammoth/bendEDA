@@ -233,3 +233,16 @@ lint column. `law lint` on the package: 22 laws, 0 findings. Not measured: `trac
 `formal` after the change - Docker is still down, so the rtl corpus table's behavioural
 columns are the earlier run, and the moved `spec.md` hash does not enter them because
 neither gate reads the manifest.
+
+**Update (2026-12-14).** The exemption above lasted one day. `LAWS.bend` now states
+the arithmetic: `fifo_f17_push_increments_count` and `fifo_f18_pop_decrements_count`
+cover the `Half` row, `fifo_f01`/`fifo_f06` carry R14/R15 on the `Empty` and `Full`
+rows, and `conformance_only_requirements` is `[R12]` again. The denominator is still
+R1-R15; two of its ids simply moved from "exempt" to "stated by a law". Every file
+that declares a digest of `spec.md`, `LAWS.bend` or `props_locked.sv` moved with them,
+including the two corpus entries that carry their own law file, so the lint corpus is
+unchanged: GS 1.000 / GSp 1.000 on `b1_fifo_laws` with each entry failing its labelled
+rule, and only the same three package defects on `b1_fifo_rtl` (GS 0.231 for `lint`
+alone, GSp 1.000). Still not measured: `trace` and `formal` after either change -
+Docker is down - so the behavioural columns remain the earlier run, and the two new
+laws are proven and elaborated but not trace-measured.

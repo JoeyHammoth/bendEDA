@@ -37,7 +37,7 @@ laws:
     name: fifo_f01_push_empty_count
     class: L-FUNC
     priority: core
-    requirements: [R11]
+    requirements: [R11, R14]
     witness: fifo_w03_reaches_half
     translation: {sva: p_push_empty_count, template: implication_v1}
     reference_proof: {file: PROOF_ref.bend, lines: 2, effort_minutes: 2}
@@ -77,7 +77,7 @@ laws:
     name: fifo_f06_pop_full_count
     class: L-FUNC
     priority: important
-    requirements: [R10]
+    requirements: [R10, R15]
     witness: fifo_w01_reaches_full
     translation: {sva: p_pop_full_count, template: implication_v1}
     reference_proof: {file: PROOF_ref.bend, lines: 2, effort_minutes: 2}
@@ -161,6 +161,22 @@ laws:
     witness: fifo_w01_reaches_full
     translation: {sva: p_pushpop_full_count, template: implication_v1}
     reference_proof: {file: PROOF_ref.bend, lines: 2, effort_minutes: 2}
+  - id: FIFO-F-17
+    name: fifo_f17_push_increments_count
+    class: L-FUNC
+    priority: core
+    requirements: [R14]
+    witness: fifo_w03_reaches_half
+    translation: {sva: p_push_half_count, template: implication_v1}
+    reference_proof: {file: PROOF_ref.bend, lines: 2, effort_minutes: 2}
+  - id: FIFO-F-18
+    name: fifo_f18_pop_decrements_count
+    class: L-FUNC
+    priority: core
+    requirements: [R15]
+    witness: fifo_w03_reaches_half
+    translation: {sva: p_pop_half_count, template: implication_v1}
+    reference_proof: {file: PROOF_ref.bend, lines: 2, effort_minutes: 2}
   - id: FIFO-W-01
     name: fifo_w01_reaches_full
     class: L-WIT
@@ -183,12 +199,12 @@ laws:
     witness: null
     translation_reason: "a witness sequence, not a property to translate"
 
-conformance_only_requirements: [R12, R14, R15]
+conformance_only_requirements: [R12]
 oracle_only_requirements: []
 
 hashes:
-  LAWS.bend: "d7e09ae4524858028e3e9cfbe337a124d050e54fb7d64500e636878dc231a0bc"
+  LAWS.bend: "89a95f198ed87c5022dc05bfda84f4f030e48230f9b4d5fed017388092266692"
   model.bend: "f1e293fb6f118adb427aa17a2e928597f6b3cda33cf2a1023cb71f9db24b1594"
   abs.yaml: "c46a7f9d1019876aea9d6f03d3817d69e8eae1c390ac53e9b9f993e4884c6823"
-  props_locked.sv: "e743ea5bfd2cd9b6fffbfcb2e7083aeda5c74838368ddb3debc081fc1c6fb585"
-  spec.md: "2d46adb103ee748066bdd3d7422898a39cc990afe5f9d237504c13b139aac481"
+  props_locked.sv: "9d0c5d7b167408252dbdd8fad0f0a94c205b0dd8201b1950e631b47f64e54845"
+  spec.md: "053a86ddd539ce4a6d381024a53826ec18b62e4267906f94b69387c6d3e0ad2a"

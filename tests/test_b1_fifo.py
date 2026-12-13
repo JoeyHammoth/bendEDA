@@ -64,12 +64,22 @@ class TestPackageFiles(unittest.TestCase):
             {law.name for law in self.laws.laws},
             set(self.manifest.by_name),
         )
-        self.assertEqual(len(self.manifest.laws), 22)
+        self.assertEqual(len(self.manifest.laws), 24)
 
     def test_every_manifest_id_matches_its_law_name_prefix(self) -> None:
         for entry in self.manifest.laws:
             prefix = "fifo_" + entry.id.split("-")[1].lower() + entry.id.split("-")[2] + "_"
             self.assertTrue(entry.name.startswith(prefix), f"{entry.id}: {entry.name}")
+
+    def test_the_occupancy_arithmetic_is_a_law_and_not_an_exemption(self) -> None:
+        # R14 and R15 were declared conformance-only on 2026-12-13, when no law
+        # stated the increment or the decrement. Two laws state them now, one row
+        # each, so the exemption is gone; a later edit that deleted a law, or that
+        # re-exempted an id instead of covering it, would otherwise be invisible.
+        self.assertEqual(self.manifest.conformance_only, ("R12",))
+        covered = {req for entry in self.manifest.laws for req in entry.requirements}
+        self.assertIn("R14", covered)
+        self.assertIn("R15", covered)
 
     def test_every_witness_named_by_the_manifest_is_a_law(self) -> None:
         names = {law.name for law in self.laws.laws}

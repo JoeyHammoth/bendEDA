@@ -140,6 +140,27 @@ law fifo_f16_pushpop_full_count:
   for d: U32
   {count(step(MkFifo{a, b, Full{}}, PushPop{d})) == 1n : Nat}
 
+# --- the occupancy arithmetic (R14, R15) -----------------------------------
+# R14 and R15 state the increment and the decrement themselves. They were
+# declared conformance-only on 2026-12-13 because no law here said either: the
+# laws above pin `count` at the rows they were written for, and none named the
+# arithmetic those rows realise. These two state the `Half` row, which is the one
+# below-`D` row and the one above-0 row the existing laws did not already pin;
+# `fifo_f01` (empty, push) and `fifo_f06` (full, pop) are the rows they share, and
+# those two now carry R14 and R15 as well. At `D = 2` the two rows are the whole
+# of each claim.
+
+law fifo_f17_push_increments_count:
+  for a: U32
+  for b: U32
+  for d: U32
+  {count(step(MkFifo{a, b, Half{}}, Push{d})) == 2n : Nat}
+
+law fifo_f18_pop_decrements_count:
+  for a: U32
+  for b: U32
+  {count(step(MkFifo{a, b, Half{}}, Pop{})) == 0n : Nat}
+
 # --- witnesses -------------------------------------------------------------
 # A witness is a concrete input sequence whose result a closed law states, so
 # the checker proves the distinguished state is reachable. Witnesses are not

@@ -34,6 +34,11 @@ is not a behavioural requirement at all (the three package defects, s01-s03), an
 decrements it), both conformance-only, so `v01_count_off_by_one` cites `R14` and
 `m01_pop_keeps_count` cites `R15`. Before that they had nothing to cite (2026-12-09),
 because the requirement table bounded the count without naming the arithmetic.
+**Update (2026-12-14):** they are no longer conformance-only. Two laws and two locked
+assertions state the arithmetic (`fifo_f17_push_increments_count`/`p_push_half_count`
+and `fifo_f18_pop_decrements_count`/`p_pop_half_count`, with `fifo_f01`/`fifo_f06` on
+the `Empty` and `Full` rows), so those two entries now cite ids a law actually states.
+The citations, and the measured table below, are otherwise unchanged.
 `tests/test_b1_fifo.py` refuses an entry that cites an id the specification does not
 declare, or that leaves the list empty without the reason, and pins those two
 citations so the gap cannot reopen quietly. `load_corpus` reads none of

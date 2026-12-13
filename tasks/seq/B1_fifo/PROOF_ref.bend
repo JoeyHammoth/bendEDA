@@ -94,6 +94,12 @@ def fifo_f15_pushpop_empty_count(a, b, d):
 def fifo_f16_pushpop_full_count(a, b, d):
   {==}
 
+def fifo_f17_push_increments_count(a, b, d):
+  {==}
+
+def fifo_f18_pop_decrements_count(a, b):
+  {==}
+
 def fifo_w01_reaches_full(d1, d2):
   {==}
 

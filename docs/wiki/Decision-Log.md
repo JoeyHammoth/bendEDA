@@ -4,6 +4,38 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-14 - R14 and R15 become laws, and the exemption from yesterday goes
+
+**Decided:** `tasks/seq/B1_fifo/LAWS.bend` gains `fifo_f17_push_increments_count` (a
+push on `Half` leaves `count = 2`) and `fifo_f18_pop_decrements_count` (a pop on
+`Half` leaves `count = 0`), with reference proofs, the manifest entries FIFO-F-17 and
+FIFO-F-18, and the locked assertions `p_push_half_count` and `p_pop_half_count`.
+`fifo_f01` and `fifo_f06` now carry R14 and R15 on the `Empty` and `Full` rows, so
+`conformance_only_requirements` is `[R12]` again.
+
+**Why:** the 2026-12-13 entry rejected adding laws because it would have claimed
+coverage the law set did not have. At `D = 2` each claim has exactly two rows, and one
+row of each pair was already a law, so the missing half was a law and not research:
+two closed equalities whose proofs are `{==}`, the shape LA8 already accepts. Stating
+them also makes `v01_count_off_by_one` and `m01_pop_keeps_count` fail a named law, not
+only the trace gate.
+
+**Cost:** `spec.md`, `LAWS.bend` and `props_locked.sv` all move, so the manifest, both
+provenance sidecars and the twelve corpus copies moved with them; `correct/as_shipped`
+and `correct/rewritten` carry their own law file and were rebuilt with the same two
+laws. The new laws are proven and elaborated but not trace-measured - `tf run` needs
+Docker - so the LA7 row is still the 19-law run, and LA3's 51/51 is still the 22-law
+run.
+
+**Evidence:** the composed book prints `ALL PROOFS CHECK` (24/24); `law lint` reports 0
+findings, with and without the older full mutation report; `gate calibrate --gates
+lint` over both corpora is unchanged - `b1_fifo_laws` GS 1.000 (mutant 3/3, seeded
+3/3), GSp 1.000 (3/3), each entry on its labelled rule (L012, L001, L011, L002, L003,
+L014), and `b1_fifo_rtl` rejecting only the three package defects, GS 0.231 for
+`lint` alone, GSp 1.000; `tests/test_b1_fifo.py` 15 tests OK.
+
+---
+
 ## 2026-12-13 - The specification gains R14 and R15, and the coverage claim gets smaller
 
 **Decided:** `tasks/seq/B1_fifo/spec.md` declares R14 (a push with no pop below `D`
@@ -33,6 +65,13 @@ the same three package defects and no behavioural entry, GS 0.231 for that gate 
 matching the three-gate table's lint column, GSp 1.000. `tests/test_b1_fifo.py` 13 tests
 OK, including the composed book's `ALL PROOFS CHECK`. `trace` and `formal` were not
 re-run: Docker is down, so the behavioural columns are the earlier run.
+
+**Superseded in part (2026-12-14):** the exemption did not last the day. R14 and R15
+are law-backed now (`fifo_f17`/`fifo_f18`, plus `fifo_f01`/`fifo_f06`), and
+`conformance_only_requirements` is `[R12]`. What survives from this entry is the
+reason it gave for naming the ids at all: the corpus cites what a law states, and an
+id nobody states is an exemption a reader has to be told about. See the 2026-12-14
+entry.
 
 ---
 
