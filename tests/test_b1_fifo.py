@@ -166,6 +166,16 @@ class TestCorpusDeclaration(unittest.TestCase):
     def test_the_specification_declares_the_requirements_the_entries_cite(self) -> None:
         self.assertIn("R1", self.known)
         self.assertIn("R13", self.known)
+        self.assertIn("R14", self.known)
+        self.assertIn("R15", self.known)
+
+    def test_the_entries_that_found_the_occupancy_gap_cite_its_ids(self) -> None:
+        # Both used to carry an empty list and a note that no requirement id covered
+        # the arithmetic. The ids exist now, so the citations are pinned: a later
+        # edit that drops them would reopen the gap silently.
+        cited = {entry["id"]: entry.get("requirement") for entry in self.corpus["entries"]}
+        self.assertEqual(cited["v01_count_off_by_one"], ["R14"])
+        self.assertEqual(cited["m01_pop_keeps_count"], ["R15"])
 
     def test_every_mutated_entry_names_a_requirement_or_says_why_not(self) -> None:
         mutated = [e for e in self.corpus["entries"] if e["kind"] != "correct"]

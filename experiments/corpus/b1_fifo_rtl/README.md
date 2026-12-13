@@ -27,13 +27,16 @@ changes only `laws.manifest.yaml`, which neither behavioural gate reads.
 
 Every `mutant` and `seeded` entry also states `requirement` — the R-ids in
 `tasks/seq/B1_fifo/spec.md` it violates — and `why_reference_passes`, one sentence on
-why the correct design survives the same run. The list is empty where the bug violates
-a behaviour item that carries no requirement id, and a `requirement_note` says which;
-that is a finding about the specification rather than a hole in the entry: nothing in
-the requirement table covers the occupancy increment or decrement, so
-`v01_count_off_by_one` and `m01_pop_keeps_count` have nothing to cite (2026-12-09).
+why the correct design survives the same run. The list is empty only where the defect
+is not a behavioural requirement at all (the three package defects, s01-s03), and a
+`requirement_note` says so. **Update (2026-12-13):** the specification now declares
+`R14` (a push below `D` increments occupancy by one) and `R15` (a pop above 0
+decrements it), both conformance-only, so `v01_count_off_by_one` cites `R14` and
+`m01_pop_keeps_count` cites `R15`. Before that they had nothing to cite (2026-12-09),
+because the requirement table bounded the count without naming the arithmetic.
 `tests/test_b1_fifo.py` refuses an entry that cites an id the specification does not
-declare, or that leaves the list empty without the reason. `load_corpus` reads none of
+declare, or that leaves the list empty without the reason, and pins those two
+citations so the gap cannot reopen quietly. `load_corpus` reads none of
 those fields, so the measured table below is unaffected by them.
 
 The submission also carries `dut.json` (the port manifest the generated testbench is

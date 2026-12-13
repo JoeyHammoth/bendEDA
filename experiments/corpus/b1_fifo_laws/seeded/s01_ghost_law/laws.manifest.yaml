@@ -7,7 +7,7 @@ spec: spec.md
 status: draft
 bend_version: "2.0.40"
 bv_version: "bv@e9b4562"
-requirements: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13]
+requirements: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15]
 
 laws:
   - id: FIFO-S-01
@@ -192,7 +192,7 @@ laws:
     witness: fifo_w01_reaches_full
     translation: {sva: p_ghost, template: invariant_v1}
 
-conformance_only_requirements: [R12]
+conformance_only_requirements: [R12, R14, R15]
 oracle_only_requirements: []
 
 hashes:
@@ -200,4 +200,4 @@ hashes:
   model.bend: "f1e293fb6f118adb427aa17a2e928597f6b3cda33cf2a1023cb71f9db24b1594"
   abs.yaml: "c46a7f9d1019876aea9d6f03d3817d69e8eae1c390ac53e9b9f993e4884c6823"
   props_locked.sv: "e743ea5bfd2cd9b6fffbfcb2e7083aeda5c74838368ddb3debc081fc1c6fb585"
-  spec.md: "df9d2ab1e49260f3ecb675f51bae1f124a0478a33639d22a83e4bc074b425af1"
+  spec.md: "2d46adb103ee748066bdd3d7422898a39cc990afe5f9d237504c13b139aac481"

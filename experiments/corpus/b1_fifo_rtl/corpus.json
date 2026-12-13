@@ -33,8 +33,9 @@
       "kind": "mutant",
       "artifacts": "mutant/m01_pop_keeps_count",
       "note": "a pop from full promotes the second element but leaves the occupancy at depth (formal)",
-      "requirement": [],
-      "requirement_note": "behaviour item 3 says a pop decreases the occupancy, but no requirement id covers the decrement; R1 only bounds it, and DEPTH is still in range",
+      "requirement": [
+        "R15"
+      ],
       "why_reference_passes": "the reference decrements the count on that pop, so the second element becomes the head and the FIFO reports D-1"
     },
     {
@@ -89,8 +90,9 @@
       "kind": "seeded",
       "artifacts": "seeded/v01_count_off_by_one",
       "note": "M_COUNT_OFF_BY_ONE: the first push lands at occupancy two (trace, formal)",
-      "requirement": [],
-      "requirement_note": "behaviour item 2 says a push increases the occupancy by one, but no requirement id covers the increment",
+      "requirement": [
+        "R14"
+      ],
       "why_reference_passes": "the reference increments by one, so one push leaves the FIFO half-full with empty low"
     },
     {

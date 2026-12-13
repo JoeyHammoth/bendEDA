@@ -4,6 +4,38 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-13 - The specification gains R14 and R15, and the coverage claim gets smaller
+
+**Decided:** `tasks/seq/B1_fifo/spec.md` declares R14 (a push with no pop below `D`
+increments occupancy by one) and R15 (a pop with no push above 0 decrements it), both
+listed under `conformance_only_requirements` beside R12. No law, assertion or proof was
+added. The corpus entries `v01_count_off_by_one` and `m01_pop_keeps_count` cite the ids
+instead of carrying a note that no id existed.
+
+**Why:** behaviour items 2 and 3 already stated the arithmetic and the requirement table
+did not name it, so two entries violated stated behaviour with nothing to cite - the same
+shape as the R13 omission. Leaving it unnamed was not neutral: it let the manifest's
+`requirements` list read as complete when the part it omitted was the increment. Naming
+the ids and declaring them conformance-only puts the gap where a reader checks; adding
+laws to close it would claim coverage the law set does not have.
+
+**Cost:** a smaller coverage claim than omission gave - three requirements are now
+explicitly not law-covered instead of one - and `spec.md`'s hash moves, so the manifest
+and the twelve corpus copies that overlay it had to move together. An entry left
+overlaying a stale manifest would have failed L014 instead of its own defect, which is
+also why the lint gate was re-measured rather than assumed.
+
+**Evidence:** `law lint` on the package: 22 laws, 0 findings. `gate calibrate --gates
+lint`, the gate that needs no image, over both corpora after the change:
+`b1_fifo_laws` GS 1.000 (mutant 3/3, seeded 3/3), GSp 1.000 (3/3), each entry failing
+exactly its labelled rule (L012, L001, L011, L002, L003, L014); `b1_fifo_rtl` lint rejects
+the same three package defects and no behavioural entry, GS 0.231 for that gate alone,
+matching the three-gate table's lint column, GSp 1.000. `tests/test_b1_fifo.py` 13 tests
+OK, including the composed book's `ALL PROOFS CHECK`. `trace` and `formal` were not
+re-run: Docker is down, so the behavioural columns are the earlier run.
+
+---
+
 ## 2026-12-09 - A replayable bundle carries both ends of the run
 
 **Decided:** a matrix cell runs in a copy of the task package, and the bundle it leaves
@@ -79,7 +111,9 @@ and a pop decrements, and the table only bounds the count (R1) - so two entries 
 an empty list and a note saying so, instead of a citation that would be false. The
 calibration was **not** re-run: Docker's Linux engine was not running, so the run would
 have skipped every gate that needs the image and exited 3. No oracle pack exists and no
-entry has an independent author, which is what the decision is about.
+entry has an independent author, which is what the decision is about. (Settled
+2026-12-13: the specification now declares R14 and R15, conformance-only, and both
+entries cite them - see the entry at the top of this log.)
 
 ---
 

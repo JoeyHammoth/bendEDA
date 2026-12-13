@@ -129,10 +129,11 @@ additions make it auditable rather than decorative:
 ### How many, and which
 
 The design's corpus is not a fixed count, but LA4's rate is only as meaningful as its
-denominator. The plan: at least one seeded entry per requirement R1-R13 that the
-trace or formal gates can express, plus the three mutant classes (constructor
-choice, branch swap, literal). B1 has 13 requirements and currently 10 seeded
-entries covering 8 of them; the missing ones are named in the corpus, not implied.
+denominator. The plan: at least one seeded entry per requirement R1-R15 that the
+trace or formal gates can express (R14 and R15 became ids on 2026-12-13; the two
+behavioural entries below are what cover them), plus the three mutant classes
+(constructor choice, branch swap, literal). B1 has 15 requirements and currently 10
+seeded entries; the ones with no entry are named in the corpus, not implied.
 
 ## Independence, measured
 
@@ -199,7 +200,9 @@ and item 3 says a pop decreases it, but the requirement table bounds the count (
 and constrains the guards, so `v01_count_off_by_one` and `m01_pop_keeps_count`
 violate a stated behaviour with nothing to cite — the same shape as the R13 omission
 the README already records. This plan does not add R14/R15: that is a specification
-change, and it would move the manifest's coverage claim with it.
+change, and it would move the manifest's coverage claim with it. (Settled 2026-12-13:
+the specification now declares both ids, conformance-only, and no law was added - see
+the update at the end of this note.)
 
 Not measured: `gate calibrate` was not re-run. Docker Desktop's Linux engine was not
 running on this machine, so the three gates that need the image would have skipped and
@@ -212,3 +215,21 @@ gates read.
 Still open: no oracle pack, no independently authored entry, `variants.yaml` says
 `implemented: false`, `locked/LOCKED.json` is empty, and nothing here has run in CI
 while #12 is unregistered.
+
+**Update (2026-12-13).** The R14/R15 question above is settled in the specification.
+`tasks/seq/B1_fifo/spec.md` declares R14 (a push with no pop below `D` increments
+occupancy by one) and R15 (a pop with no push above 0 decrements it); the manifest and
+the twelve corpus copies that overlay it list both under
+`conformance_only_requirements` beside R12, and `v01_count_off_by_one` /
+`m01_pop_keeps_count` cite them instead of a note saying no id exists. No law,
+assertion or proof was added. The honest consequence is a smaller coverage claim than
+omission gave: the law set does not state the arithmetic, and the trace gate is what
+covers it. Measured, with `lint` because it is the gate that needs no image:
+`gate calibrate --gates lint` on `experiments/corpus/b1_fifo_laws` gives GS 1.000
+(mutant 3/3, seeded 3/3) and GSp 1.000 (3/3), every entry failing exactly its labelled
+rule; on `experiments/corpus/b1_fifo_rtl` it catches the same three package defects and
+no behavioural entry (GS 0.231 for that gate alone), matching the three-gate table's
+lint column. `law lint` on the package: 22 laws, 0 findings. Not measured: `trace` and
+`formal` after the change - Docker is still down, so the rtl corpus table's behavioural
+columns are the earlier run, and the moved `spec.md` hash does not enter them because
+neither gate reads the manifest.

@@ -67,3 +67,11 @@ pins the reduced instance **`W = 32`, `D = 2`** (see `ambiguities.yaml` A2).
 | R11 | Push and pop together when empty: the push succeeds and the pop is ignored. |
 | R12 | Pointer wrap-around does not corrupt data (conformance-only). |
 | R13 | With neither push nor pop, occupancy is unchanged. |
+| R14 | A push with no pop, when occupancy is below `D`, increases occupancy by one. |
+| R15 | A pop with no push, when occupancy is above 0, decreases occupancy by one. |
+
+R12 is conformance-only. R14 and R15 state the occupancy arithmetic that
+behaviour items 2 and 3 describe; they are **also conformance-only** (2026-12-13).
+No law in `LAWS.bend` states the increment or the decrement itself - the laws
+constrain `count` at the empty, half and full rows - so the manifest declares the
+ids exempt rather than leaving behaviour that carries an id uncitable.
