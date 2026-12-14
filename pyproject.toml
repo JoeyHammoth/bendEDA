@@ -22,7 +22,13 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["ruff>=0.6", "mypy>=1.11"]
+dev = [
+  "ruff>=0.6",
+  "mypy>=1.11",
+  # tools/make_demo_gif.py writes the README GIF. Nothing the harness imports needs
+  # it, so it is a dev extra rather than a runtime dependency.
+  "pillow>=10.0",
+]
 analysis = ["pandas>=2.2", "scipy>=1.13", "statsmodels>=0.14"]
 sim = ["cocotb>=1.9"]
 mcp = ["mcp>=1.2"]
