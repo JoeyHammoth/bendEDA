@@ -15,7 +15,10 @@ that produced it.
 
 ## Commands
 
-Python 3.12+; nothing else is needed for the harness, its tests or the site.
+Python 3.12+; nothing else is needed for the harness, its tests or the site. Three
+optional tools cover the assets: Node 22+ and a Chrome binary for `tools/check_layout.mjs`,
+and Pillow (a dev extra) for the README GIF. Each exits 3, not 0, when its tool is
+missing — a check that could not run is not a pass.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
@@ -33,6 +36,8 @@ python tools/check_whitespace.py .
 python tools/check_license_headers.py .
 python tools/check_links.py .
 python tools/check_site.py site                   # every local href/src resolves
+node tools/check_layout.mjs                       # layout at 1440/1280/980/375, both themes
+python tools/make_demo_gif.py                     # redraw the README GIF (Chrome + Pillow)
 python tools/make_banner.py --check               # banner matches site/theme.json
 python tools/check_locked.py --base origin/main --labels ""   # locked artifacts
 python tools/check_oracle_absence.py .            # no plaintext oracle anywhere
@@ -79,6 +84,7 @@ One fact, one home. When you change something, update the surface that owns it
 | a decision, or a decision reversed | `docs/wiki/Decision-Log.md`, newest first, with what it cost |
 | a directory that moved | `docs/wiki/Repository-Map.md` |
 | the site's name, tagline or palette | `site/theme.json`, then `python tools/make_banner.py` |
+| a demo command or its output | `docs/demos/quickstart.sh` re-capture, then both `tools/make_demo.py` and `tools/make_demo_gif.py` |
 
 The README is the front door, the site is the reference, the wiki is the notice
 board, and this file is the workshop manual. Do not copy content between them; link.

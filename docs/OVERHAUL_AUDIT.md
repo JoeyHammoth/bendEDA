@@ -167,6 +167,30 @@ What this does not claim:
 - No budget is enforced in CI, so nothing here prevents a regression; §5 records that
   deviation.
 
+### 6.3 Layout gate (2026-12-14)
+
+`tools/check_layout.mjs` drives the installed Chrome over the DevTools protocol with
+Node built-ins, so the repository gains no `package.json`. It sets a device metric
+override per view — which is how a real 375 px viewport is reached, without the iframe
+workaround §6.1 needed — then reads geometry and computed style:
+
+| View | Width | Result |
+|---|---|---|
+| desktop dark | 1440 | ok |
+| desktop light | 1280 | ok |
+| tablet dark | 980 | ok |
+| phone light | 375 | ok |
+
+A fault was injected to prove the gate can fail: `.hero-stage { left: 400px }` produced
+horizontal scroll of 1712 px in a 1440 px viewport, and the run exited 1. Restored
+afterwards, and the run went green again.
+
+The first version of this check reported two failures at 375 px that were its own
+fault, not the page's: the section nav scrolls sideways on purpose, so its links
+legitimately sit past the viewport inside that scroller. The probe now skips any
+element inside a scroll container, which is the difference between a finding and a
+misreading.
+
 ## 7. Automation added
 
 | Piece | What it guarantees |
@@ -175,9 +199,10 @@ What this does not claim:
 | `tools/make_banner.py --check` in the `docs site` CI job | a committed SVG that disagrees with `theme.json` fails the build |
 | `tools/make_demo.py` + `--check` in the same job | the README terminal card is drawn from `docs/demos/quickstart.txt`, and a stale card fails the build |
 | `tools/check_site.py` (existing) | every local `href`/`src` resolves, including the new 404 page |
-| `.github/workflows/wiki-sync.yml` | publishing the wiki is deliberate, and a missing `WIKI_TOKEN` fails loudly instead of skipping |
+| `.github/workflows/wiki-sync.yml` | publishing the wiki is deliberate, and a run with no usable token fails loudly instead of skipping |
 | `tools/make_demo_gif.py` | the moving demo is drawn from the same transcript; it exits 3, not 0, when Chrome or Pillow is missing |
 | `lighthouserc.json` + the `accessibility` CI job | accessibility, best practices and SEO cannot regress below 100 on either page; performance warns below 80 |
+| `tools/check_layout.mjs` | 1440, 1280, 980 and 375 px, both themes: no horizontal scroll, headline above the Stage, anchors resolve, images sized, header inside the viewport |
 
 ## 8. Definition of Done
 
@@ -194,4 +219,5 @@ What this does not claim:
 | Wiki pages start with purpose + canonical link | yes — all nine pages state their job; eight open with a canonical-source blockquote, and `Home.md` names the design document as authoritative in its first paragraph |
 | Browser render checked | yes — 1280 dark/light and a 375 px iframe, with the three fixes in §6.1 |
 | Lighthouse / axe | **yes (second pass)** — accessibility 100 on both pages, §6.2, with four fixes applied |
-| Playwright visual regression | **no** — no test harness wired; screenshots were read by eye, not compared to baselines |
+| Layout gate | **yes** — `tools/check_layout.mjs` (Node built-ins + Chrome, no `package.json`) holds four widths and both themes to geometry, and fails CI |
+| Pixel baselines | **no** — no screenshot diffs; glyph rasterisation differs between this machine and the runner, so a pixel gate would fail on fonts rather than on changes |
