@@ -15,6 +15,7 @@ the appendices there win over any page in this directory.
 | [`research/`](research/) | explanation | you want the measurement behind a decision |
 | [`demos/`](demos/) | demo source | you are regenerating the terminal card in the README, or recording a GIF |
 | [`OVERHAUL_AUDIT.md`](OVERHAUL_AUDIT.md) | decision record | you are changing the site, the README or the wiki, and need the theme and the verified facts |
+| [`REVIEW.md`](REVIEW.md) | review aid | you are checking a claim in the README or the site without trusting the prose |
 | [`releases/`](releases/) | release note | you are reviewing the wording a release publishes with its artifacts |
 | [`wiki/`](wiki/) | project log | you want the decision log, the phase plan or the agent roles |
 
