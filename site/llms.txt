@@ -1,0 +1,26 @@
+# bendEDA
+
+> An open, pre-registered study of whether Bend 2's laws-and-proofs workflow makes
+> agent-written hardware designs more trustworthy, and whether it adds anything over
+> a locked specification in standard formal tooling.
+
+## Canonical sources
+
+- [README](https://github.com/JoeyHammoth/bendEDA/blob/main/README.md): what the study measures, quickstart, compatibility.
+- [Protocol v0.4](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md): normative. Metrics in §10-11, authoring policy in Appendix J.
+- [Documentation site](https://joeyhammoth.github.io/bendEDA/): the conformance ladder, the CLI reference with each command's state, the endpoints.
+- [Wiki](https://github.com/JoeyHammoth/bendEDA/wiki): phase plan, dated decision log, agent roles, contamination controls.
+- [CLI guide](https://github.com/JoeyHammoth/bendEDA/blob/main/docs/wiki/Running-the-CLI.md): install, exit codes, the L1 vector path.
+
+## Commands are either working or exit 3
+
+`bendeda` marks planned commands by exiting non-zero with a message naming the phase
+that implements them. A test suite that needs the pinned Bend compiler or the OSS CAD
+Suite image is skipped, with a recorded reason, when the image is absent.
+
+## Limits worth knowing before quoting a number
+
+- The oracle is sealed until `prereg-v1`; no result exists yet.
+- The first task package, `tasks/seq/B1_fifo`, is a draft: laws proved, oracle, reference
+  proofs, C2 parity and lock still open.
+- A proof of a weak law is not assurance. That is the hypothesis, not a disclaimer.

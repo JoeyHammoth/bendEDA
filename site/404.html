@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en" data-preset="aurora" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found — bendEDA</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="The path you asked for is not on the bendEDA site. Links to the one page, the CLI reference and the wiki.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" type="image/png" href="assets/icons/circuit.png">
+<link rel="stylesheet" href="styles.css">
+<script>
+  (function () {
+    var stored = null;
+    try { stored = localStorage.getItem("bendeda-theme"); } catch (e) { /* storage may be blocked */ }
+    var system = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    document.documentElement.dataset.theme = stored === "light" || stored === "dark" ? stored : system;
+  })();
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="backdrop" aria-hidden="true"></div>
+
+<header class="site-header">
+  <a class="brand" href="index.html" aria-label="bendEDA home">
+    <img src="assets/icons/circuit.png" alt="" width="26" height="26">
+    <span>bend<span class="accent">EDA</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="btn btn-ghost" href="https://github.com/JoeyHammoth/bendEDA/wiki">Wiki</a>
+    <a class="btn btn-primary" href="https://github.com/JoeyHammoth/bendEDA">GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <section class="section" style="min-height: 55vh">
+      <div class="section-head">
+        <p class="eyebrow">404</p>
+        <h2>That check did not run</h2>
+        <p class="sub">The path you asked for is not on this site. Nothing here silently redirects — GitHub Pages cannot, and a stub that pretends otherwise would be the same mistake the study is about.</p>
+      </div>
+      <div class="grid grid-3">
+        <a class="link-card" href="index.html"><h3>The one page</h3><p>Problem, ladder, quickstart, CLI reference, metrics, authorship, status.</p></a>
+        <a class="link-card" href="index.html#cli"><h3>CLI reference</h3><p>Every command, and whether it works or exits 3.</p></a>
+        <a class="link-card" href="https://github.com/JoeyHammoth/bendEDA/wiki"><h3>Wiki</h3><p>Phase plan, decision log, running notes.</p></a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-brand">
+    <img src="assets/icons/circuit.png" alt="" width="22" height="22">
+    <span>bendEDA · Apache-2.0 code, CC BY 4.0 docs</span>
+  </div>
+  <nav aria-label="Footer">
+    <a href="https://github.com/JoeyHammoth/bendEDA">Repository</a>
+    <a href="https://github.com/JoeyHammoth/bendEDA/wiki">Wiki</a>
+    <a href="https://github.com/JoeyHammoth/bendEDA/blob/main/SUPPORT.md">Support</a>
+  </nav>
+  <p class="fineprint">Icons by <a href="https://icons8.com">Icons8</a>. This site describes a research harness; it is not a hardware design product.</p>
+</footer>
+</body>
+</html>
