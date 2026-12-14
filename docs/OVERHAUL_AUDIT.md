@@ -208,7 +208,7 @@ misreading.
 | `tools/check_site.py` (existing) | every local `href`/`src` resolves, including the new 404 page |
 | `.github/workflows/wiki-sync.yml` | publishing the wiki is deliberate, and a run with no usable token fails loudly instead of skipping |
 | `tools/make_demo_gif.py` | the moving demo is drawn from the same transcript; it exits 3, not 0, when Chrome or Pillow is missing |
-| `lighthouserc.json` + the `accessibility` CI job | accessibility, best practices and SEO cannot regress below 100 on either page; performance warns below 80 |
+| `lighthouserc.json` + the `accessibility` CI job | accessibility, best practices and SEO cannot regress below 100 on either page; performance warns below 80. The SEO assertion covers every page except `404.html`, including pages added later, and a run against a copy with the meta description deleted failed at 0.92 — the budget is live, not decorative |
 | `tools/check_layout.mjs` | both pages at 1440, 1280, 980 and 375 px in both themes: no horizontal scroll, headline above the Stage, anchors resolve, images sized, header inside the viewport |
 
 ## 8. Definition of Done
