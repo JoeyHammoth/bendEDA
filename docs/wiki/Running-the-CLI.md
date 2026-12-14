@@ -1,5 +1,7 @@
 # Running the CLI
 
+> **Canonical source:** the [docs site CLI reference](https://joeyhammoth.github.io/bendEDA/#cli) lists every command with its state, and `docs/README.md` says which surfaces to update when one changes. This page is the longer walkthrough.
+
 ## Install
 
 ```bash

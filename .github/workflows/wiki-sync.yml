@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# Publish docs/wiki/ to the GitHub wiki, on demand.
+#
+# The wiki is a separate git repository (bendEDA.wiki.git), and the default
+# GITHUB_TOKEN cannot be relied on to push to it, so this needs a personal access
+# token with repository write scope in WIKI_TOKEN. It is manual on purpose: an
+# automatic push would go red on main for anyone who has not configured the
+# secret yet, and a skipped job is not a green one.
+#
+# Run it from Actions -> "wiki sync" -> Run workflow after merging a change under
+# docs/wiki/. The wiki is still authored and reviewed here, in pull requests.
+name: wiki sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wiki-sync
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish docs/wiki to the wiki repository
+        env:
+          TOKEN: ${{ secrets.WIKI_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "WIKI_TOKEN is not set: create a token with repository write scope," >&2
+            echo "add it as a repository secret, and run this workflow again." >&2
+            exit 1
+          fi
+          git clone "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" /tmp/wiki
+          rsync -a --delete --exclude '.git' docs/wiki/ /tmp/wiki/
+          cd /tmp/wiki
+          git config user.name "docs-bot"
+          git config user.email "docs-bot@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "wiki already current"
+            exit 0
+          fi
+          git commit -m "docs: sync wiki from ${GITHUB_SHA::12}"
+          git push

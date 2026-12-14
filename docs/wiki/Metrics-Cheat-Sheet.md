@@ -1,5 +1,7 @@
 # Metrics cheat sheet
 
+> **Canonical source:** §10-11 of the [protocol](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md), then the code in `bendeda/metrics/core.py`. This page is a reading aid; a formula here that disagrees with §10 is a bug in this page.
+
 Implemented in `bendeda/metrics/core.py`, each with a hand-computed test in `tests/test_metrics.py`. If a metric is not computable deterministically from logs and artifacts, it is not an endpoint.
 
 ## The confusion table

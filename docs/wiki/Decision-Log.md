@@ -1,5 +1,7 @@
 # Decision log
 
+> **Canonical source:** the [protocol](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md) for what is normative, and [Phase-0-Plan](Phase-0-Plan) for what is currently gated. This log records decisions and reversals; it does not describe the present.
+
 Newest first. Every entry says what was decided, what it costs, and where the authoritative text lives. Decisions that were later reversed stay in the log with a superseded marker — the log is history, not a description of the present.
 
 ---

@@ -1,5 +1,7 @@
 # FAQ
 
+> **Canonical source:** the [protocol](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md), and the [docs site](https://joeyhammoth.github.io/bendEDA/) for what the harness actually does. Answers here are short on purpose; each one names the section that decides it.
+
 ### "Isn't proving the model pointless if the model isn't the RTL?"
 
 Yes, if you stop there — which is why the programme defines a conformance ladder and measures its weakest rung instead of assuming it away. L0 proofs say nothing about Verilog; L1/L2 test the model against the RTL; L3 transfers the laws to properties proved on the RTL; and **translation fidelity** quantifies the gap between a law and its SVA translation. Ablation A1 exists specifically to test whether model-only proofs help RTL at all. If they do not, that is the finding.
