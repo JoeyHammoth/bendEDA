@@ -139,6 +139,10 @@ jobs:
         # build on that number teaches people to ignore the signal. Lighthouse
         # serves site/ itself, so this job needs no Python and no port of its own.
         run: npx --yes @lhci/cli@0.17.0 autorun
+      - name: Layout holds at four widths and in both themes
+        # Node built-ins driving the runner's Chrome over the DevTools protocol, so
+        # this adds no package.json and no npm install.
+        run: node tools/check_layout.mjs
 
   vector-path:
     name: L1 vector path
