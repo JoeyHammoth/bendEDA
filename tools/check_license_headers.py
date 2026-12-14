@@ -10,7 +10,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools._files import resolve  # noqa: E402
 
-CODE_SUFFIXES = {".py", ".sh", ".yml", ".yaml", ".js", ".css", ".html", ".sv", ".v", ".sby"}
+CODE_SUFFIXES = {
+    ".py",
+    ".sh",
+    ".yml",
+    ".yaml",
+    ".js",
+    ".mjs",
+    ".css",
+    ".html",
+    ".sv",
+    ".v",
+    ".sby",
+}
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".ruff_cache"}
 # Generated or third-party content with its own attribution rules.
 SKIP_NAMES = {".gitignore", ".gitattributes", ".editorconfig"}
