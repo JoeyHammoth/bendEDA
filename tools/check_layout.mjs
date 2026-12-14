@@ -18,13 +18,25 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-const PAGE = pathToFileURL(join(ROOT, 'site', 'index.html')).href;
+const pageUrl = (file) => pathToFileURL(join(ROOT, 'site', file)).href;
 
 const VIEWS = [
   { name: 'desktop dark', width: 1440, height: 900, theme: 'dark' },
   { name: 'desktop light', width: 1280, height: 900, theme: 'light' },
   { name: 'tablet dark', width: 980, height: 900, theme: 'dark' },
   { name: 'phone light', width: 375, height: 812, theme: 'light', mobile: true },
+];
+
+// The 404 page has no hero, so the Stage assertion does not apply to it; the rest of
+// the rules do, because a wrong page is still a page someone lands on.
+const NOT_FOUND_VIEWS = [
+  { name: 'desktop dark', width: 1440, height: 900, theme: 'dark' },
+  { name: 'phone light', width: 375, height: 812, theme: 'light', mobile: true },
+];
+
+const PAGES = [
+  { file: 'index.html', views: VIEWS, hasHero: true },
+  { file: '404.html', views: NOT_FOUND_VIEWS, hasHero: false },
 ];
 
 const CHROME_CANDIDATES = [
@@ -158,12 +170,14 @@ const PROBE = `(() => {
   return JSON.stringify(out);
 })()`;
 
-function failures(view, result) {
+function failures(view, result) {  // result.heroFirst is null on a page without a hero
   const problems = [];
   if (result.scrollWidth > result.width + 1) {
     problems.push(`page scrolls horizontally (${result.scrollWidth} px in ${result.width} px)`);
   }
-  if (result.heroFirst !== true) problems.push('the headline is not above the hero stage');
+  if (view.hasHero && result.heroFirst !== true) {
+    problems.push('the headline is not above the hero stage');
+  }
   if (result.theme !== view.theme) problems.push(`theme is ${result.theme}, expected ${view.theme}`);
   if (result.missingAnchors.length) {
     problems.push(`anchor without a target: ${result.missingAnchors.join(', ')}`);
@@ -212,29 +226,32 @@ async function main() {
     await page.send('Runtime.enable');
 
     const backgrounds = [];
-    for (const view of VIEWS) {
-      await page.send('Emulation.setDeviceMetricsOverride', {
-        width: view.width,
-        height: view.height,
-        deviceScaleFactor: 1,
-        mobile: Boolean(view.mobile),
-      });
-      await page.send('Page.navigate', { url: `${PAGE}?theme=${view.theme}` });
-      await page.waitFor('Page.loadEventFired', Date.now() + 30000);
-      await sleep(400); // one paint, so a late layout shift is included
-      const { result } = await page.send('Runtime.evaluate', {
-        expression: PROBE,
-        returnByValue: true,
-      });
-      const data = JSON.parse(result.value);
-      backgrounds.push(data.bodyBg);
-      const problems = failures(view, data);
-      if (problems.length) {
-        failed += 1;
-        console.log(`FAIL ${view.name} (${view.width} px)`);
-        for (const problem of problems) console.log(`  - ${problem}`);
-      } else {
-        console.log(`ok   ${view.name} (${view.width} px, ${data.theme})`);
+    for (const target of PAGES) {
+      for (const view of target.views) {
+        await page.send('Emulation.setDeviceMetricsOverride', {
+          width: view.width,
+          height: view.height,
+          deviceScaleFactor: 1,
+          mobile: Boolean(view.mobile),
+        });
+        await page.send('Page.navigate', { url: `${pageUrl(target.file)}?theme=${view.theme}` });
+        await page.waitFor('Page.loadEventFired', Date.now() + 30000);
+        await sleep(400); // one paint, so a late layout shift is included
+        const { result } = await page.send('Runtime.evaluate', {
+          expression: PROBE,
+          returnByValue: true,
+        });
+        const data = JSON.parse(result.value);
+        backgrounds.push(data.bodyBg);
+        const problems = failures({ ...view, hasHero: target.hasHero }, data);
+        const label = `${target.file} ${view.name}`;
+        if (problems.length) {
+          failed += 1;
+          console.log(`FAIL ${label} (${view.width} px)`);
+          for (const problem of problems) console.log(`  - ${problem}`);
+        } else {
+          console.log(`ok   ${label} (${view.width} px, ${data.theme})`);
+        }
       }
     }
     page.close();

@@ -174,12 +174,19 @@ Node built-ins, so the repository gains no `package.json`. It sets a device metr
 override per view — which is how a real 375 px viewport is reached, without the iframe
 workaround §6.1 needed — then reads geometry and computed style:
 
-| View | Width | Result |
-|---|---|---|
-| desktop dark | 1440 | ok |
-| desktop light | 1280 | ok |
-| tablet dark | 980 | ok |
-| phone light | 375 | ok |
+| Page | View | Width | Result |
+|---|---|---|---|
+| `index.html` | desktop dark | 1440 | ok |
+| `index.html` | desktop light | 1280 | ok |
+| `index.html` | tablet dark | 980 | ok |
+| `index.html` | phone light | 375 | ok |
+| `404.html` | desktop dark | 1440 | ok |
+| `404.html` | phone light | 375 | ok |
+
+The 404 page has no Stage, so that one assertion is skipped there and the rest apply:
+a wrong page is still a page someone lands on. Covering it needed `?theme=` on
+`404.html` too, which it now has — the page could be forced into a theme but not be
+told which one to use, so its theme was whatever the browser preferred.
 
 A fault was injected to prove the gate can fail: `.hero-stage { left: 400px }` produced
 horizontal scroll of 1712 px in a 1440 px viewport, and the run exited 1. Restored
@@ -202,7 +209,7 @@ misreading.
 | `.github/workflows/wiki-sync.yml` | publishing the wiki is deliberate, and a run with no usable token fails loudly instead of skipping |
 | `tools/make_demo_gif.py` | the moving demo is drawn from the same transcript; it exits 3, not 0, when Chrome or Pillow is missing |
 | `lighthouserc.json` + the `accessibility` CI job | accessibility, best practices and SEO cannot regress below 100 on either page; performance warns below 80 |
-| `tools/check_layout.mjs` | 1440, 1280, 980 and 375 px, both themes: no horizontal scroll, headline above the Stage, anchors resolve, images sized, header inside the viewport |
+| `tools/check_layout.mjs` | both pages at 1440, 1280, 980 and 375 px in both themes: no horizontal scroll, headline above the Stage, anchors resolve, images sized, header inside the viewport |
 
 ## 8. Definition of Done
 

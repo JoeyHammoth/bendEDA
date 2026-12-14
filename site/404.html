@@ -12,10 +12,16 @@
 <link rel="stylesheet" href="styles.css">
 <script>
   (function () {
+    var root = document.documentElement;
+    var forced = new URLSearchParams(window.location.search).get("theme");
+    if (forced === "light" || forced === "dark") {
+      root.dataset.theme = forced;
+      return;
+    }
     var stored = null;
     try { stored = localStorage.getItem("bendeda-theme"); } catch (e) { /* storage may be blocked */ }
     var system = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-    document.documentElement.dataset.theme = stored === "light" || stored === "dark" ? stored : system;
+    root.dataset.theme = stored === "light" || stored === "dark" ? stored : system;
   })();
 </script>
 </head>
