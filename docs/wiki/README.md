@@ -44,11 +44,15 @@ run, so the wiki is only updated deliberately:
 1. Merge the pull request that changes `docs/wiki/`.
 2. Run **Actions → wiki sync → Run workflow** on `main`.
 
-It needs a repository secret `WIKI_TOKEN`: a personal access token with write
-scope for the wiki. The workflow fails with a message rather than skipping when the
-secret is missing, because a job that did not run has not succeeded. It is manual
-because the default `GITHUB_TOKEN` cannot be relied on to push to a wiki, and an
-automatic run would go red on `main` for everyone who has not configured it.
+It needs no secret. The wiki is a git remote under this repository, so the job's own
+token can push to it once the job is granted `contents: write`, which the workflow
+does. If a run is ever refused by the built-in token, set a repository secret
+`WIKI_TOKEN` — a classic personal access token with `repo` scope — and the workflow
+prefers it. It stays manual because publishing should be a decision: an automatic
+run would publish every edit to `docs/wiki/` the moment it landed.
+
+It fails with a message rather than skipping when no token is available, because a
+job that did not run has not succeeded.
 
 The first page must exist before the wiki repository can be cloned; if the clone
 fails with "repository not found", create any page once in the GitHub UI and the

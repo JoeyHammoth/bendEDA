@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Publish docs/wiki/ to the GitHub wiki, on demand.
 #
-# The wiki is a separate git repository (bendEDA.wiki.git), and the default
-# GITHUB_TOKEN cannot be relied on to push to it, so this needs a personal access
-# token with repository write scope in WIKI_TOKEN. It is manual on purpose: an
-# automatic push would go red on main for anyone who has not configured the
-# secret yet, and a skipped job is not a green one.
+# The wiki is a separate git repository (bendEDA.wiki.git) belonging to this
+# repository, so the job's own token can push to it when the job is granted
+# `contents: write`. A WIKI_TOKEN secret, if one is configured, is used instead;
+# that is the escape hatch for a setup where the built-in token is refused.
+# It is manual on purpose: an automatic push would publish every docs/wiki edit the
+# moment it landed, and the wiki is reviewed here first.
 #
 # Run it from Actions -> "wiki sync" -> Run workflow after merging a change under
 # docs/wiki/. The wiki is still authored and reviewed here, in pull requests.
@@ -15,7 +16,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # The wiki's git remote sits under this repository, so repository write access is
+  # what a push needs.
+  contents: write
 
 concurrency:
   group: wiki-sync
@@ -29,11 +32,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Publish docs/wiki to the wiki repository
         env:
-          TOKEN: ${{ secrets.WIKI_TOKEN }}
+          PAT: ${{ secrets.WIKI_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
         run: |
+          TOKEN="${PAT:-$JOB_TOKEN}"
           if [ -z "$TOKEN" ]; then
-            echo "WIKI_TOKEN is not set: create a token with repository write scope," >&2
-            echo "add it as a repository secret, and run this workflow again." >&2
+            echo "no token available: grant this job contents: write, or set" >&2
+            echo "WIKI_TOKEN, and run this workflow again." >&2
             exit 1
           fi
           git clone "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" /tmp/wiki
