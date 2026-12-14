@@ -118,6 +118,27 @@ jobs:
           python-version: "3.12"
       - name: Site integrity (assets exist, links resolve)
         run: python tools/check_site.py site
+      - name: Banner and Open Graph art match the theme manifest
+        # Regenerating is deterministic; a committed SVG that disagrees with
+        # site/theme.json is a stale asset, and contrast is re-asserted here.
+        run: python tools/make_banner.py --check
+      - name: Terminal card matches the captured quick-start transcript
+        run: python tools/make_demo.py --check
+
+  accessibility:
+    name: accessibility and performance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Lighthouse budgets for the site (lighthouserc.json)
+        # Accessibility, best practices and SEO are errors; performance is a
+        # warning, because a static page's score moves with the runner and a red
+        # build on that number teaches people to ignore the signal. Lighthouse
+        # serves site/ itself, so this job needs no Python and no port of its own.
+        run: npx --yes @lhci/cli@0.17.0 autorun
 
   vector-path:
     name: L1 vector path

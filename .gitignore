@@ -19,6 +19,7 @@ Thumbs.db
 
 # Local scratch & secrets
 .scratch/
+.lighthouseci/
 # Chat transcripts exported by the editor integration: large, and not part of the study
 freebuff-chat-*.md
 *.pem
