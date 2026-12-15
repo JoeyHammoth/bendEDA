@@ -75,7 +75,7 @@ The suite ends in `OK`. Tests that need the pinned Bend compiler or the OSS CAD 
 > [!NOTE]
 > Commands that are not implemented yet print what they will do and exit `3`. Nothing silently pretends to work — that is the subject of the study, so the harness follows its own rule.
 
-Next: [Running the CLI](docs/wiki/Running-the-CLI.md) for install variants, exit codes and the vector path; [CONTRIBUTING.md](CONTRIBUTING.md) for the shorter contributor path.
+Next: [Your first gate](docs/tutorials/first-gate.md) for a gate that passes and one that fails in ten minutes, with no Docker or Bend install; [Running the CLI](docs/wiki/Running-the-CLI.md) for install variants, exit codes and the vector path; [CONTRIBUTING.md](CONTRIBUTING.md) for the shorter contributor path.
 
 ## How it works
 
