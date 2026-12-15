@@ -89,7 +89,7 @@ pull request to merge. In order:
 4. **One pull request per branch**, filled from `.github/PULL_REQUEST_TEMPLATE.md`:
    the summary, the claim, the evidence, the checklist, the merge danger.
 5. **The board moves with the work.** Both the issue and the pull request live on the
-   [bendEDA project](https://github.com/users/JoeyHammoth/projects/8): Status `Todo`
+   bendEDA project board (user project 8, private): Status `Todo`
    when opened, `In Progress` when work starts, `Done` when the pull request merges.
    An item that is not on the board is not in flight, and a pull request whose
    Status stayed `Todo` was never worked on.
@@ -138,5 +138,4 @@ board, and this file is the workshop manual. Do not copy content between them; l
 5. The commit is signed off and scoped to one change.
 6. The work is tracked: an issue exists, the branch is pushed, the pull request
    follows the template, and both the issue and the pull request are on the
-   [bendEDA project](https://github.com/users/JoeyHammoth/projects/8) with a Status
-   that matches reality.
+   bendEDA project board (user project 8) with a Status that matches reality.
