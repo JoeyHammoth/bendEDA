@@ -8,9 +8,13 @@ decision can be reviewed like code, and so a wiki outage does not lose the histo
 
 ## Files
 
+Each page opens with a one-sentence purpose and a link to the source that decides
+the question. Page names are `Title-Case-With-Hyphens`; `_Sidebar.md` and
+`_Footer.md` are the wiki chrome and are grouped by reader need, not by history.
+
 | File | Page |
 |---|---|
-| `Home.md` | landing page |
+| `Home.md` | landing page: one-screen map and the current state |
 | `Phase-0-Plan.md` | what has to be true before the first task is authored |
 | `Decision-Log.md` | dated decisions, including reversals |
 | `Agent-Roles.md` | who authors what when no human writes the laws |
@@ -33,12 +37,32 @@ decision can be reviewed like code, and so a wiki outage does not lose the histo
 
 ## Syncing to GitHub
 
-```bash
-git clone https://github.com/JoeyHammoth/bendEDA.wiki.git /tmp/bendeda-wiki
-cp docs/wiki/*.md /tmp/bendeda-wiki/
-cd /tmp/bendeda-wiki && git add -A && git commit -s -m "wiki: sync from docs/wiki" && git push
-```
+The wiki is a separate repository, so a change here is not published until it is
+pushed there. `.github/workflows/wiki-sync.yml` does that from a `workflow_dispatch`
+run, so the wiki is only updated deliberately:
+
+1. Merge the pull request that changes `docs/wiki/`.
+2. Run **Actions → wiki sync → Run workflow** on `main`.
+
+It needs no secret. The wiki is a git remote under this repository, so the job's own
+token can push to it once the job is granted `contents: write`, which the workflow
+does. If a run is ever refused by the built-in token, set a repository secret
+`WIKI_TOKEN` — a classic personal access token with `repo` scope — and the workflow
+prefers it. It stays manual because publishing should be a decision: an automatic
+run would publish every edit to `docs/wiki/` the moment it landed.
+
+It fails with a message rather than skipping when no token is available, because a
+job that did not run has not succeeded.
 
 The first page must exist before the wiki repository can be cloned; if the clone
 fails with "repository not found", create any page once in the GitHub UI and the
-repository appears. Everything after that is a normal push.
+repository appears. Everything after that is a normal push, and the workflow uses
+`rsync --delete`, so delete a page here *and* it disappears there.
+
+Manual equivalent:
+
+```bash
+git clone https://github.com/JoeyHammoth/bendEDA.wiki.git /tmp/bendeda-wiki
+rsync -a --delete --exclude '.git' docs/wiki/ /tmp/bendeda-wiki/
+cd /tmp/bendeda-wiki && git add -A && git commit -s -m "docs: sync wiki from docs/wiki" && git push
+```

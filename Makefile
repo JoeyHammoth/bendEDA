@@ -4,7 +4,7 @@
 
 PY ?= python
 
-.PHONY: help install test lint hygiene validate site-check vectors bend-fetch eda-gates reproduce-images all clean
+.PHONY: help install test lint hygiene validate site-check layout-check demo-gif vectors bend-fetch eda-gates reproduce-images all clean
 
 help:
 	@echo "make install     install the package in editable mode with dev extras"
@@ -13,6 +13,8 @@ help:
 	@echo "make hygiene     secrets, licence headers, whitespace, oracle absence, DCO"
 	@echo "make validate    validate schemas and task packages"
 	@echo "make site-check  structural checks on the GitHub Pages site"
+	@echo "make layout-check  layout at four widths and both themes (needs node and Chrome)"
+	@echo "make demo-gif    redraw the README GIF (needs Chrome and Pillow)"
 	@echo "make vectors     compile the fixture and run the L1 trace gate (needs bun)"
 	@echo "make eda-gates   the three gates the tools runner runs (needs bun and Docker)"
 	@echo "make reproduce-images  build the bend image twice, compare its layers and docker/layers.lock"
@@ -42,6 +44,18 @@ validate:
 
 site-check:
 	$(PY) tools/check_site.py site
+	$(PY) tools/make_banner.py --check
+	$(PY) tools/make_demo.py --check
+
+# Not part of `site-check`: it needs Node and a Chrome binary, and it exits 3 rather
+# than passing when either is missing.
+layout-check:
+	node tools/check_layout.mjs
+
+# Not part of `site-check`: a GIF needs a Chrome binary and Pillow, and its bytes
+# depend on the encoder, so it is reviewed by eye rather than compared.
+demo-gif:
+	$(PY) tools/make_demo_gif.py
 
 bend-fetch:
 	$(PY) tools/fetch_bend.py

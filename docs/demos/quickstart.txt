@@ -1,0 +1,12 @@
+# Captured 2026-12-14 from a clean editable install of this commit.
+# tools/make_demo.py renders .github/assets/demo-quickstart.svg from this file.
+# Re-capture with `bash docs/demos/quickstart.sh > docs/demos/quickstart.txt`
+# after a change that alters the output, then regenerate the card.
+
+$ bendeda --version
+bendeda 0.0.1
+$ bendeda validate --all
+validate: 5 schema(s) valid, 1 task package(s) checked
+$ python -m unittest discover -s tests
+Ran 525 tests in 122.264s
+OK (skipped=17)

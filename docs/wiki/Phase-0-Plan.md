@@ -1,5 +1,7 @@
 # Phase 0 plan
 
+> **Canonical source:** the [protocol](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md) §12 and the [docs site](https://joeyhammoth.github.io/bendEDA/#ladder). This page is the working checklist; it is not the specification.
+
 **Goal:** nothing may depend on an unverified assumption when the first task is authored.
 
 **Entry state (2026-11-21):** protocol v0.4 exists, the repository has governance, CI and a harness skeleton, and the metric definitions are tested. No Bend artifact exists yet, and no task package exists.

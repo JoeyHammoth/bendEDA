@@ -1,5 +1,7 @@
 # Contamination controls
 
+> **Canonical source:** Appendix I.4 of the [protocol](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md), and `bendeda/oracle.py` for the mechanism. This page is the audit view.
+
 The repository is public and the oracle must stay hidden. Those two facts are only compatible with a protocol, not with good intentions.
 
 ## The commit-reveal protocol

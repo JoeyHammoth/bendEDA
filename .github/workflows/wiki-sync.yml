@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+# Publish docs/wiki/ to the GitHub wiki, on demand.
+#
+# The wiki is a separate git repository (bendEDA.wiki.git) belonging to this
+# repository, so the job's own token can push to it when the job is granted
+# `contents: write`. A WIKI_TOKEN secret, if one is configured, is used instead;
+# that is the escape hatch for a setup where the built-in token is refused.
+# It is manual on purpose: an automatic push would publish every docs/wiki edit the
+# moment it landed, and the wiki is reviewed here first.
+#
+# Run it from Actions -> "wiki sync" -> Run workflow after merging a change under
+# docs/wiki/. The wiki is still authored and reviewed here, in pull requests.
+name: wiki sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  # The wiki's git remote sits under this repository, so repository write access is
+  # what a push needs.
+  contents: write
+
+concurrency:
+  group: wiki-sync
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish docs/wiki to the wiki repository
+        env:
+          PAT: ${{ secrets.WIKI_TOKEN }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          TOKEN="${PAT:-$JOB_TOKEN}"
+          if [ -z "$TOKEN" ]; then
+            echo "no token available: grant this job contents: write, or set" >&2
+            echo "WIKI_TOKEN, and run this workflow again." >&2
+            exit 1
+          fi
+          git clone "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" /tmp/wiki
+          rsync -a --delete --exclude '.git' docs/wiki/ /tmp/wiki/
+          cd /tmp/wiki
+          git config user.name "docs-bot"
+          git config user.email "docs-bot@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "wiki already current"
+            exit 0
+          fi
+          git commit -m "docs: sync wiki from ${GITHUB_SHA::12}"
+          git push

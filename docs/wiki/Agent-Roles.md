@@ -1,5 +1,7 @@
 # Agent roles
 
+> **Canonical source:** [Appendix J](https://github.com/JoeyHammoth/bendEDA/blob/main/bend2-agentic-eda-research-design.md#appendix-j-agent-authored-laws-the-no-human-author-amendment-v04-normative) is normative. This page is the practical view of it.
+
 There is no human law author. This page is the practical view of Appendix J; the appendix is normative.
 
 ## The roles

@@ -1,0 +1,56 @@
+{
+  "note": "Theme manifest for the repository surfaces. The site is a single hand-written static page, so this file is the manifest that site.config.ts would be in an Astro project; tools/make_banner.py reads it, and docs/OVERHAUL_AUDIT.md records the choices.",
+  "site": {
+    "name": "bendEDA",
+    "tagline": "Proof gates for agent-written hardware",
+    "description": "An open, pre-registered study of Bend 2 laws and proof gates in agentic EDA, with a hidden oracle.",
+    "url": "https://joeyhammoth.github.io",
+    "base": "/bendEDA",
+    "repo": "https://github.com/JoeyHammoth/bendEDA"
+  },
+  "character": {
+    "archetype": "luminous",
+    "preset": "aurora",
+    "modifiers": ["grain", "glow"],
+    "mood": ["precise", "calm", "alive"],
+    "accentHue": 283,
+    "accent2Hue": 182,
+    "defaultTheme": "dark",
+    "fonts": {
+      "sans": "system-ui stack (no webfont: the page must not fetch a font to be readable)",
+      "mono": "ui-monospace stack",
+      "display": null
+    },
+    "motifs": ["grain", "soft-glow", "grid-lines"]
+  },
+  "stage": {
+    "kind": "none",
+    "concept": "A CSS-only hero: a violet-to-cyan gradient mesh behind a conformance-ladder explorer, with no WebGL and no canvas.",
+    "interaction": "none",
+    "dataSource": null,
+    "fallback": "assets/icons/integrated-circuit.png"
+  },
+  "motion": {
+    "intensity": "medium",
+    "smoothScroll": false,
+    "pageTransitions": false
+  },
+  "docs": {
+    "shell": "hand-written static HTML, one page plus 404",
+    "search": false,
+    "mathSupport": false,
+    "apiReference": false
+  },
+  "repoDocs": {
+    "banner": "generated",
+    "badgeStyle": "flat-square",
+    "badges": ["ci", "license", "docs", "status", "protocol"],
+    "diagrams": "mermaid",
+    "demo": "none",
+    "wiki": "synced",
+    "agentsFile": false,
+    "changelog": "manual",
+    "emoji": "none",
+    "publishesToRegistry": false
+  }
+}

@@ -102,7 +102,11 @@ uses.
    Merge Danger honestly — the merge-danger section exists because some changes
    (locking a law set, publishing an oracle commitment, changing a threshold)
    are one-way doors.
-6. **Pull requests are squash-merged**, so a merged branch is one commit on
+6. **Track it on the board.** The issue and its pull request belong on the
+   bendEDA project board (user project 8, private): `Todo` when
+   opened, `In Progress` while work continues, `Done` when the pull request merges.
+   The board is the only list of what is in flight.
+7. **Pull requests are squash-merged**, so a merged branch is one commit on
    `main` and its individual commits do not survive. Branch deletion on merge is
    enabled. The review history lives in the pull request, so put the reasoning
    there rather than in commit-by-commit messages.

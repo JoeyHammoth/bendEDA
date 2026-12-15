@@ -1,8 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // Small, dependency-free behaviour. Everything degrades gracefully without JS:
-// the nav still anchors, the table still filters via /find, nothing is hidden.
+// the ladder is native <details>, the nav still anchors, the table still filters
+// via the browser's own find, and nothing is hidden behind script.
 (function () {
   "use strict";
+
+  var root = document.documentElement;
+  var toggle = document.getElementById("theme-toggle");
+
+  function label() {
+    var next = root.dataset.theme === "dark" ? "light" : "dark";
+    if (toggle) {
+      toggle.setAttribute("aria-label", "Switch to " + next + " theme");
+      toggle.setAttribute("title", "Switch to " + next + " theme");
+    }
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", root.dataset.theme === "dark" ? "#07090f" : "#fbfbff");
+  }
+
+  if (toggle) {
+    label();
+    toggle.addEventListener("click", function () {
+      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      try { localStorage.setItem("bendeda-theme", root.dataset.theme); } catch (e) { /* storage may be blocked */ }
+      label();
+    });
+  }
 
   // --- copy-to-clipboard ---------------------------------------------------
   document.querySelectorAll("button.copy").forEach(function (button) {
@@ -11,9 +34,9 @@
       if (!target) return;
       var text = target.innerText.replace(/\u00a0/g, " ");
       var done = function () {
-        var label = button.textContent;
+        var previous = button.textContent;
         button.textContent = "copied";
-        setTimeout(function () { button.textContent = label; }, 1600);
+        setTimeout(function () { button.textContent = previous; }, 1600);
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(done, function () {});
@@ -55,7 +78,7 @@
     update();
   }
 
-  // --- scrollspy ----------------------------------------------------------
+  // --- scrollspy -----------------------------------------------------------
   var links = Array.prototype.slice.call(document.querySelectorAll(".site-nav a"));
   var sections = links
     .map(function (link) {
@@ -70,7 +93,8 @@
         entries.forEach(function (entry) {
           if (!entry.isIntersecting) return;
           sections.forEach(function (pair) {
-            pair.link.classList.toggle("active", pair.section === entry.target);
+            if (pair.section === entry.target) pair.link.setAttribute("aria-current", "true");
+            else pair.link.removeAttribute("aria-current");
           });
         });
       },
