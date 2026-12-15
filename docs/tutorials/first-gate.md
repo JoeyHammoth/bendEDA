@@ -105,6 +105,61 @@ escape hatch, L008 a name off the convention, L009 a duplicate law, L010 an unkn
 symbol, L011 a functional law with no translation. The rule table is in
 [the law-lint research note](../research/2026-11-24-law-lint.md).
 
+### The law that survives every mutant: L006
+
+Section 3 ran the linter without `--mutation`, so L006 reported that it did not
+run. The defective fixture also carries a mutation report,
+`tests/fixtures/law_packages/defective/mutation.json`:
+
+```json
+{
+  "laws": {
+    "toy_s01_count_le_depth": {"killed_by": 0, "total": 6},
+    "toy_s05_conjunction": {"killed_by": 2, "total": 6}
+  }
+}
+```
+
+Pass it to the same command:
+
+```console
+$ python -m bendeda law lint tests/fixtures/law_packages/defective --mutation tests/fixtures/law_packages/defective/mutation.json
+tests\fixtures\law_packages\defective: 12 law(s), 17 finding(s)
+  L001 LAWS.bend:18 [toy_f01_guard_unsat]: conditional law has no witness: nothing shows the hypothesis is reachable
+  L002 LAWS.bend:26 [toy_s02_extra_in_file]: law is in the file but has no manifest entry
+  L002 laws.manifest.yaml [toy_s03_absent_from_file]: manifest entry has no law in the file
+  L003 laws.manifest.yaml [toy_f03_no_requirements]: law maps to no requirement
+  L004 laws.manifest.yaml: requirement R3 has no law and is not declared conformance-only or oracle-only
+  L005 LAWS.bend:18 [toy_f01_guard_unsat]: hypothesis `{0n == 1n : Nat}` is a false closed equation: the law holds vacuously
+  L006 [toy_s01_count_le_depth]: law survived all 6 model mutants, so it does not constrain the model
+  L007 LAWS.bend:68: escape hatch PEH-01 (@unsafe): an unsafe definition opts out of the wall: its self-calls skip the descent check, its binder domains are accepted at any kind, and it may call an unfilled law or a definition below it
+  L008 laws.manifest.yaml [toy_bad_name_9x]: name `toy_bad_name_9x` does not follow `toy_s09_<slug>`
+  L009 LAWS.bend:56 [toy_s07_renamed_comm]: alpha-equivalent to `toy_s06_left_comm` (line 48)
+  L010 LAWS.bend:72 [toy_s10_unknown_symbol]: `U32.frobnicate` is not defined in the package, Base, or the abstraction map
+  L011 laws.manifest.yaml [toy_f02_no_translation]: class L-FUNC needs a translation or a declared reason it is model-level
+  L012 laws.manifest.yaml [toy_s11_no_priority]: priority is None; expected one of ['core', 'extended', 'important']
+  L013 LAWS.bend:40 [toy_s05_conjunction]: more than one equality: split the law so a failure names one requirement
+  L014: the manifest records 000000000000... but LAWS.bend hashes to 2300e2565613...
+  L015: provenance.yaml records 000000000000... but LAWS.bend hashes to 2300e2565613...
+  L015: provenance.yaml records 000000000000... but model.bend hashes to d211fca1a0e1...
+$ echo $?
+1
+```
+
+`killed_by` is how many mutants that law noticed, out of `total` mutants tried.
+`toy_s01_count_le_depth` has `killed_by: 0`: it survived all six mutants, so
+every mutated model still satisfies it. The law proves, and it constrains nothing.
+That is L006, the model-insensitive law. `toy_s05_conjunction` killed two of six,
+so L006 does not report it. The note from section 3 is gone because a report was
+supplied, and the count rose from 16 findings to 17.
+
+The report is what `bendeda law mutate` writes. The fixture report above is a
+recorded result; this tutorial did not run `law mutate`. Producing a new report
+runs the pinned Bend checker once per law per mutant, so it needs Bun and the
+fetched compiler sources (`bendeda law mutate <task-dir> --local --out
+mutation.json`) or the pinned image. Without a checker `law mutate` measures
+nothing and exits `3`. `law lint` only reads a report; it never runs the checker.
+
 ## 4. Why the exit code matters
 
 `bendeda` uses four exit codes on purpose:
