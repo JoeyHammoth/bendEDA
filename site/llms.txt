@@ -11,6 +11,7 @@
 - [Documentation site](https://joeyhammoth.github.io/bendEDA/): the conformance ladder, the CLI reference with each command's state, the endpoints.
 - [Wiki](https://github.com/JoeyHammoth/bendEDA/wiki): phase plan, dated decision log, agent roles, contamination controls.
 - [CLI guide](https://github.com/JoeyHammoth/bendEDA/blob/main/docs/wiki/Running-the-CLI.md): install, exit codes, the L1 vector path.
+- [First gate tutorial](https://github.com/JoeyHammoth/bendEDA/blob/main/docs/tutorials/first-gate.md): ten minutes from a clean clone to a gate that passes and one that fails; no Docker, Bend or network.
 
 ## Commands are either working or exit 3
 
