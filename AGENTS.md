@@ -99,14 +99,15 @@ pull request to merge. In order:
 Two tokens in `.env` do this, and `.env` is gitignored: `personal_project_token_two`
 for the repository and `projects_token` for the board. Never print, echo or commit
 either one. The board is a user project (number 8), so the Actions job token cannot
-reach it; adding an item is a manual step through the API:
+reach it; `python tools/board.py` does, using `projects_token` from `.env` (or
+`PROJECTS_TOKEN` in the environment when it is set):
 
 ```bash
 set -a; . ./.env; set +a
-GH_TOKEN="$personal_project_token_two" gh pr create --base main --fill --label "type: docs"
 GH_TOKEN="$personal_project_token_two" gh issue create --title "..." --body-file body.md
-# board: addProjectV2ItemById(projectId, contentId) then
-# updateProjectV2ItemFieldValue(..., fieldId = Status, optionId = Todo|In Progress|Done)
+GH_TOKEN="$personal_project_token_two" gh pr create --base main --fill --label "type: docs"
+python tools/board.py set 85 "In Progress"    # add the issue or PR, or move it
+python tools/board.py show                     # every item and its Status
 ```
 
 ## Documentation surfaces
