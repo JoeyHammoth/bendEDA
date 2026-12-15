@@ -70,7 +70,9 @@ Nothing on either page quotes a measured result. There are none before
 - **The wiki's rendering.** The published wiki is a separate repository; it was
   cloned read-only and all 12 pages differ from `docs/wiki/`, so it is stale. How it
   looks on GitHub is not checked.
-- **The CI jobs.** Both new jobs ran on this machine, never on GitHub.
+- **The wiki job.** `wiki-sync.yml` has never run, because a workflow can be
+  dispatched only from `main`. The other new job, `accessibility and performance`,
+  passed on pull request #86.
 - **The GIF.** It was read as still frames; nobody watched it play.
 - **The EDA gates.** Bend, SymbiYosys and the gate images are absent here, so the 17
   skips stand: this is not a green gate run, and no page says it is.
