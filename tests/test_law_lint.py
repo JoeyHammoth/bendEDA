@@ -11,6 +11,8 @@ accepts everything.
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -142,6 +144,39 @@ class TestDefectiveFixture(unittest.TestCase):
         report = run([str(DEFECTIVE)])
         self.assertNotIn("L006", {finding.rule for finding in report.findings})
         self.assertTrue(any("L006 not evaluated" in note for note in report.notes))
+
+
+class TestTutorialL006(unittest.TestCase):
+    """The first-gate tutorial quotes the defective fixture's L006 run.
+
+    The quoted report and finding line are a promise about the fixture; if the
+    fixture or the linter output changes, the tutorial must change with it.
+    """
+
+    TUTORIAL = ROOT / "docs" / "tutorials" / "first-gate.md"
+
+    def test_quoted_report_and_l006_line_match_the_fixture(self) -> None:
+        text = self.TUTORIAL.read_text(encoding="utf-8")
+        quoted = [
+            json.loads(block)
+            for block in re.findall(r"```json\n(.*?)```", text, re.S)
+            if '"laws"' in block
+        ]
+        self.assertEqual(len(quoted), 1)
+        mutation = json.loads((DEFECTIVE / "mutation.json").read_text(encoding="utf-8"))
+        self.assertEqual(quoted[0], mutation)
+
+        console = [
+            block
+            for block in re.findall(r"```console\n(.*?)```", text, re.S)
+            if "L006 [toy_s01_count_le_depth]" in block
+        ]
+        self.assertEqual(len(console), 1)
+        report = run([str(DEFECTIVE)], mutation=mutation)
+        l006 = [finding.render() for finding in report.findings if finding.rule == "L006"]
+        self.assertEqual(len(l006), 1)
+        self.assertIn(l006[0], console[0])
+        self.assertIn(f"{report.laws} law(s), {len(report.findings)} finding(s)", console[0])
 
 
 class TestCleanPackage(unittest.TestCase):
