@@ -78,7 +78,22 @@ pip install -e ".[dev]"
 Windows PowerShell 5.1 rejects `&&` as a statement separator, so the install
 steps are one line each.
 
-Not tested yet: macOS (zsh or bash) and the dev container; issue #68 tracks them.
+The dev container (or a Codespace) uses `.devcontainer/devcontainer.json`:
+`mcr.microsoft.com/devcontainers/python:3.12-bookworm` with Node 20, and its
+`postCreateCommand` already runs `pip install --user -e '.[dev]'` and the test
+suite as user `vscode`. Tested on 2026-12-15 with `@devcontainers/cli` 0.92.0 and
+Python 3.12.16 in a clean clone. In the container:
+
+```bash
+bendeda --version
+bendeda validate --all
+python -m unittest discover -s tests
+```
+
+prints `bendeda 0.0.1`, `validate: 5 schema(s) valid, 1 task package(s) checked`,
+and ends in `OK (skipped=17)` after 545 tests.
+
+Not tested yet: macOS (zsh or bash); issue #68 tracks it.
 
 That is enough for the whole suite: nothing in it needs a network connection after
 the install, a GPU, a Bend install or Docker. Gates that do need an image report
