@@ -58,6 +58,28 @@ python -m venv .venv
 pip install -e ".[dev]"
 ```
 
+### Platforms
+
+The block above is bash. This block was copied verbatim into Windows PowerShell
+5.1 on Windows 11 (Version 10.0.26300.9974) with Python 3.14.7, in a clean clone,
+and reached a green test run:
+
+```powershell
+git clone https://github.com/JoeyHammoth/bendEDA
+cd bendEDA
+python -m venv .venv
+. .venv\Scripts\activate
+pip install -e ".[dev]"
+```
+
+`bendeda --version` printed `bendeda 0.0.1`, `bendeda validate --all` printed
+`validate: 5 schema(s) valid, 1 task package(s) checked`, and
+`python -m unittest discover -s tests` ended in `OK (skipped=17)` after 545 tests.
+Windows PowerShell 5.1 rejects `&&` as a statement separator, so the install
+steps are one line each.
+
+Not tested yet: macOS (zsh or bash) and the dev container; issue #68 tracks them.
+
 That is enough for the whole suite: nothing in it needs a network connection after
 the install, a GPU, a Bend install or Docker. Gates that do need an image report
 `skipped` with the reason, and a skip is never counted as a pass.

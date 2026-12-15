@@ -21,7 +21,8 @@ and Pillow (a dev extra) for the README GIF. Each exits 3, not 0, when its tool 
 missing — a check that could not run is not a pass.
 
 ```bash
-python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
+python -m venv .venv
+. .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
 python -m unittest discover -s tests -v           # the full suite
