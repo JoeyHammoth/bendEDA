@@ -78,6 +78,14 @@ jobs:
         run: python tools/check_whitespace.py .
       - name: Markdown relative links
         run: python tools/check_links.py .
+      - name: Dockerfile bases match docker/versions.lock
+        # The lock records the digests; the `FROM` lines are what a build reads. A pin
+        # bumped in one place only makes the other a document about an image nobody uses.
+        run: python tools/check_base_pins.py
+      - name: Documents do not quote a superseded layer shape as the live one
+        # `docker/layers.lock` keeps beaten shapes under `superseded` so a change can be
+        # read. Prose that quotes one without naming it as the old one reads as current.
+        run: python tools/check_layer_citations.py .
       - name: No plaintext oracle in history
         run: python tools/check_oracle_absence.py .
       - name: DCO sign-off on every commit in the pull request
@@ -182,7 +190,10 @@ jobs:
         # The archive is staged, so the build has no HTTP client at all and
         # `--network=none` is a real constraint rather than a claim.
         run: |
-          docker pull debian:bookworm-slim
+          # Pulled by digest because the Dockerfile names the digest: a tag pull can
+          # resolve to a newer base than the build asks for, and then the offline
+          # build either pulls (which it cannot) or silently uses the wrong image.
+          docker pull debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
           docker build --network=none -f docker/Dockerfile.bend -t bendeda/bend:2.0.40 .
       - name: The image reports its own version
         run: docker run --rm bendeda/bend:2.0.40 version
@@ -260,8 +271,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Pull the base images the offline build is allowed to assume
         run: |
-          docker pull python:3.12-slim-bookworm
-          docker pull node:20-bookworm-slim
+          # By digest, matching the digest-pinned `FROM` lines in the Dockerfile.
+          docker pull python:3.12-slim-bookworm@sha256:b1233897230b2046795042a642dc2a1849774c60469bb57d1a90622b501443a0
+          docker pull node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
       - name: Build the harness image with no network
         # Criterion 1 of issue #6: the build must not need a route off the
         # machine. A networked build here would hide exactly the failure this
@@ -274,6 +286,27 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: "The runner's live sandbox: proxy on both legs, agent on one"
+        # The unit tests substitute `docker`; this is the only job that builds the
+        # image the sandbox starts from, so the one test that creates real
+        # containers and networks runs here. The image was built above, so a skip
+        # here would be a green cell for a sandbox nobody started.
+        env:
+          BENDEDA_LIVE_REQUIRED: "1"
+        run: python -m unittest tests.test_runner.TestLiveDualHomedSandbox -v
+      - name: A matrix cell declares its own egress leg
+        # The smoke matrix leaves `egress` to its default; this one names both legs,
+        # so the cell's environment.json shows the matrix's values — not the
+        # constant — are what the sandbox used. Exit 3 is expected: O is scored on
+        # the scoring host, and a skipped trace gate is not a pass.
+        run: |
+          set +e
+          python -m bendeda run --matrix experiments/matrices/smoke_custom_egress.json --limit 1
+          run_rc=$?
+          set -e
+          test "$run_rc" -eq 3
+          bundle=.bend-cache/runs/smoke-custom-egress/C0-toy_counter-s1
+          python -c "import json,sys; e=json.load(open(sys.argv[1])); assert e['networks']=={'internal':'bendeda-ci-offline','egress':'bendeda-ci-egress'}, e; print('environment: custom legs recorded')" "$bundle/environment.json"
       - name: One cell, then the scoring host answers for it
         # The chain `run` -> `oracle score` -> `score`, on the image this job just
         # built. The trace gate cannot run here (no simulator image in this job), so
@@ -312,11 +345,26 @@ jobs:
     runs-on: [self-hosted, linux, bendeda-tools]
     steps:
       - uses: actions/checkout@v7
-      - name: Law lint, model mutation, canary suite, translation fidelity
-        run: |
-          bendeda canary --image pinned
-          bendeda law lint tasks --recursive
-          bendeda tf run --all
+      - name: Install the package (the job must run this checkout)
+        # A globally installed `bendeda` would be whatever the runner last saw; the
+        # gates have to run the commit the pull request is about, the same rule the
+        # harness image check applies inside the sandbox.
+        run: python -m pip install --no-deps -e .
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Fetch the pinned compiler sources and verify digests
+        # `tf run`'s model side runs the pinned Bend sources through Bun, while its
+        # simulator side uses the pinned image. `canary --image pinned` needs neither
+        # the host Bun nor the sources; fetching them here keeps the job one place.
+        run: python tools/fetch_bend.py
+      - name: Law lint, canary suite, translation fidelity
+        env:
+          BENDEDA_BUN: bun
+          BENDEDA_BEND_CLI: .bend-cache/bend-2.0.40/bend2/main.ts
+        # The command list lives in tools/eda_gates.py so this job and
+        # `make eda-gates` cannot disagree about what the gates are.
+        run: python tools/eda_gates.py
 
   # The full agent run matrix is never run in CI: it is expensive, stochastic and
   # needs local models. It runs on the study host and publishes bundles as release

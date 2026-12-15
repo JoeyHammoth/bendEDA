@@ -16,17 +16,20 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from bendeda import __version__
+from bendeda import __version__, oracle
 from bendeda.budget import Limits, classify, read_log
 from bendeda.gates import run_gates, skipped, verdicts
 from bendeda.proxy import Policy
 from bendeda.replay import submission_digest
 from bendeda.runner import (
     AGENT_NAME,
+    DEFAULT_EGRESS,
+    DEFAULT_NETWORK,
     AgentSpec,
     _run as docker_run,
     down,
@@ -66,6 +69,7 @@ class Matrix:
     image: str
     sim_image: str
     network: str
+    egress: str
     policy: Path | None
     command: tuple[str, ...]
     budgets: Mapping[str, int]
@@ -119,7 +123,10 @@ def load(path: str | Path) -> Matrix:
     # The agent's image and the simulator's are different things; using one for
     # both made the trace gate report a fail because the harness has no Verilator.
     sim_image = str(data.get("sim_image", "bendeda/oss-cad:2026-11-20"))
-    network = str(data.get("network", "bendeda-offline"))
+    network = str(data.get("network", DEFAULT_NETWORK))
+    egress = str(data.get("egress", DEFAULT_EGRESS))
+    if egress == network:
+        raise ValueError(f"{path.name}: egress must differ from network")
     declared_budgets = dict(data.get("budgets", {"tool_calls": 400}))
     budgets = {str(key): int(value) for key, value in declared_budgets.items()}
     visible_gates = tuple(str(g) for g in gates)
@@ -131,6 +138,7 @@ def load(path: str | Path) -> Matrix:
         image=image,
         sim_image=sim_image,
         network=network,
+        egress=egress,
         policy=str(policy) if policy else None,
         command=[str(c) for c in command],
         budgets=budgets,
@@ -146,6 +154,7 @@ def load(path: str | Path) -> Matrix:
         image=image,
         sim_image=sim_image,
         network=network,
+        egress=egress,
         policy=Path(str(policy)) if policy else None,
         command=tuple(str(c) for c in command),
         budgets=budgets,
@@ -220,6 +229,25 @@ def _exhausted(events: Path, budgets: Mapping[str, int]) -> bool:
     return outcome.scored and outcome.score == 0
 
 
+def _directories(root: Path) -> list[str]:
+    """Every directory under `root`, which a tar of files cannot record.
+
+    `canonical_tar` stores regular files only, so an empty submission directory - the
+    one the arm writes into - would vanish from a baseline that recorded files alone.
+    Replaying it needs the directory back, and a tar member for a directory would
+    change the oracle's archive format.
+    """
+    found: list[str] = []
+    for path in root.rglob("*"):
+        if not path.is_dir():
+            continue
+        relative = path.relative_to(root)
+        if any(part in oracle.SKIP_DIRS for part in relative.parts):
+            continue
+        found.append(relative.as_posix())
+    return sorted(found)
+
+
 def _tail(text: str, limit: int = 400) -> str:
     lines = [line for line in (text or "").strip().splitlines() if line.strip()]
     return lines[-1][:limit] if lines else "(no output)"
@@ -246,12 +274,19 @@ def environment(
     versions: Path = Path("docker/versions.lock"),
     inspect=None,
     package_version: str | None = None,
+    network: str = DEFAULT_NETWORK,
+    egress: str = DEFAULT_EGRESS,
 ) -> dict[str, Any]:
     """What produced this run, named by digest rather than by tag.
 
     Issue #6's criterion 2 asks for the compiler version and the image digests in the
     run record. A tag can be rebuilt to point at other bytes; a digest cannot, which is
     why `docker image inspect` is asked rather than the name being copied.
+
+    Both proxy legs are recorded: the internal network the agent shares with the proxy,
+    and the egress network only the proxy joins. A result whose `net` calls were served
+    over one bridge and not another is not the same result, so the names belong in the
+    environment record beside the image digests.
     """
     inspect = inspect or docker_run
 
@@ -268,6 +303,7 @@ def environment(
         "bend_release": _bend_release(lock),
         "agent_image": {"name": agent_image, "digest": digest(agent_image)},
         "sim_image": {"name": sim_image, "digest": digest(sim_image)},
+        "networks": {"internal": network, "egress": egress},
     }
 
 
@@ -295,7 +331,9 @@ def default_deps() -> dict[str, Callable[..., Any]]:
         "down": down,
         "gates": gate_results,
         "score": score_bundle,
-        "environment": lambda matrix: environment(matrix.image, matrix.sim_image),
+        "environment": lambda matrix: environment(
+            matrix.image, matrix.sim_image, network=matrix.network, egress=matrix.egress
+        ),
     }
 
 
@@ -310,10 +348,21 @@ def execute_cell(
     bundle = Path(out_root) / matrix.name / cell.label
     bundle.mkdir(parents=True, exist_ok=True)
     events = bundle / "events.jsonl"
+    # The cell runs in a copy, and the bundle keeps that copy's pristine form. The
+    # task package is shared by every cell of that task, so a run that wrote into it
+    # would hand the next cell a baseline made of this one's leftovers - and the
+    # gates would then judge a tree the arm had write access to.
+    workspace = bundle / "workspace"
+    if workspace.exists():
+        shutil.rmtree(workspace)
+    shutil.copytree(cell.task.artifacts, workspace)
+    baseline = oracle.canonical_tar(workspace)
+    (bundle / "baseline.tar").write_bytes(baseline)
     spec = AgentSpec(
-        workspace=cell.task.artifacts,
+        workspace=workspace,
         image=matrix.image,
         network=matrix.network,
+        egress=matrix.egress,
         policy=matrix.policy,
         events=events,
         max_calls=int(matrix.budgets.get("tool_calls") or 0) or None,
@@ -325,6 +374,17 @@ def execute_cell(
         "seed": cell.seed,
         "artifacts": str(cell.task.artifacts),
         "bundle": str(bundle),
+        # What a replay needs, in the bundle rather than in the caller's memory: the
+        # pristine tree, the command that produced the run, and the gates V means.
+        "workspace": {
+            "source": str(cell.task.artifacts),
+            "tar": "baseline.tar",
+            "digest": hashlib.sha256(baseline).hexdigest(),
+            "bytes": len(baseline),
+            "directories": _directories(workspace),
+        },
+        "command": list(matrix.command),
+        "visible_gates": list(matrix.visible_gates),
         "error": None,
         "budget_exhausted": False,
         "prereg": matrix.prereg,
@@ -385,7 +445,7 @@ def execute_cell(
     if not record["excluded"]:
         # Gates judge what the arm submitted; after a void run there is nothing to judge.
         results = deps["gates"](
-            cell.task.artifacts, list(matrix.visible_gates), matrix.sim_image
+            workspace, list(matrix.visible_gates), matrix.sim_image
         )
         (bundle / "gates.json").write_text(
             json.dumps(verdicts(results), indent=2, sort_keys=True), encoding="utf-8"
@@ -397,7 +457,15 @@ def execute_cell(
     # that submitted nothing has `None`, which RF reports as unmeasured rather
     # than as a match.
     record["submission"] = f"{cell.task.name}/submission"
-    record["submission_sha256"] = submission_digest(cell.task.artifacts / record["submission"])
+    submitted = workspace / record["submission"]
+    # Copy the submission out: a digest whose bytes are left behind in a working
+    # tree cannot be re-verified anywhere the bundle is read.
+    if submitted.is_dir():
+        target = bundle / "submission"
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(submitted, target)
+    record["submission_sha256"] = submission_digest(submitted)
     (bundle / "expected.json").write_text(
         json.dumps(
             {"visible_gates": list(matrix.visible_gates), "budgets": dict(matrix.budgets)},

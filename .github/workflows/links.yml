@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Links this repository owns, fetched rather than assumed.
+#
+# `repository hygiene` resolves relative paths on disk, which catches a moved file. An
+# absolute link can go stale with no file changing at all: a workflow run is deleted, a
+# run number is mistyped, a draft release is never published. On a pull request this
+# checks the documents that pull request touches, so a wrong run URL is caught as it is
+# written; the weekly run checks the whole tree, because a link that was right when it
+# was added can be dead a month later.
+name: links
+
+on:
+  pull_request:
+    paths:
+      - "**/*.md"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: links-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  owned-links:
+    name: external links (own hosts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Fetch every link this project owns
+        # Exit 0 clean, 1 a 404/410, 3 a host that could not be reached. An unreachable
+        # host is a non-zero exit on purpose: a check that could not ask has not passed.
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "${{ github.base_ref }}"
+            git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- '*.md' \
+              > "$RUNNER_TEMP/changed.txt"
+            if [ ! -s "$RUNNER_TEMP/changed.txt" ]; then
+              echo "no markdown changed in this pull request"
+              exit 0
+            fi
+            xargs -r -a "$RUNNER_TEMP/changed.txt" python tools/check_links.py --external
+          else
+            python tools/check_links.py --external .
+          fi

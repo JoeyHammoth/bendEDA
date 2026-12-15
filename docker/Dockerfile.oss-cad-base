@@ -7,17 +7,56 @@
 #
 # This is a prerequisite, not a release artifact. Criterion 3's licence review decides
 # whether any image leaves this machine (docs/offline-builds.md).
-FROM debian:bookworm-slim
+#
+# The base is pinned by digest, not by tag: `debian:bookworm-slim` is a moving name, and
+# a build that resolves it in December is not the same input as one that resolved it in
+# November. This default is the digest `docker/versions.lock` records for that tag.
+ARG DEBIAN_IMAGE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM ${DEBIAN_IMAGE}
+
+# Reproducible-build clock: midnight UTC on the OSS CAD Suite release date (2026-11-20).
+# `apt-get install` gives every file it writes the install time as its mtime and appends
+# timestamps to its logs, so two builds minutes apart differ. The layer below drops
+# those logs and rewrites every mtime newer than this value to it, which is what makes
+# the layer digest stable. The image id still covers the build's own creation time, so
+# two builds are expected to agree on layers and not necessarily on `docker image
+# inspect -f '{{.Id}}'`.
+#
+# `docker buildx build --rewrite-timestamp` does this at export time; this engine's
+# buildx (v0.38.1 under Docker 29.9.3) does not offer the flag, so the normalisation
+# happens inside the layer. Pass `--build-arg SOURCE_DATE_EPOCH=<epoch>` to build
+# against a different clock.
+ARG SOURCE_DATE_EPOCH=1795132800
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# `-xdev` keeps the walk on the image's own filesystem, but it still lists the mount
+# points themselves, and a mount-point directory is newer than the epoch and not
+# writable (`touch /sys` is a read-only filesystem). `/etc/resolv.conf`, `/etc/hosts`
+# and `/etc/hostname` are bind mounts from the builder and belong to the host, so the
+# prune list names all of them and normalising never reaches outside the image.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl tar xz-utils python3 \
       libstdc++6 zlib1g libreadline8 \
       g++ make \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log /var/log/alternatives.log \
+ && rm -f /var/cache/ldconfig/aux-cache \
+ && find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run \
+      -o -path /etc/resolv.conf -o -path /etc/hosts -o -path /etc/hostname \) -prune -o \
+      -newermt "@${SOURCE_DATE_EPOCH}" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} + \
+ && test -z "$(find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run \
+      -o -path /etc/resolv.conf -o -path /etc/hosts -o -path /etc/hostname \) -prune -o \
+      -newermt "@${SOURCE_DATE_EPOCH}" -print -quit)"
 # g++ and make are for `verilator --binary`: it compiles the testbench harness before
 # it simulates anything. Without them Verilator exits before running RTL.
 # curl is here for the networked path in docker/Dockerfile.oss-cad; an offline build
 # never reaches it, because a staged archive short-circuits before the download.
+# `/var/cache/ldconfig/aux-cache` is a cache, and its contents are the mtimes of the
+# libraries it saw, so it embeds the install clock even after every mtime is normalised.
+# Debian's reproducible-builds notes name it for the same reason; deleting it costs a
+# rebuilt cache and removes the last difference between two builds.
+#
+# The trailing `test -z` is not decoration: if the normalisation missed a path, the layer
+# would keep a clock-dependent mtime, and this build fails instead of claiming to be
+# reproducible when it is not.

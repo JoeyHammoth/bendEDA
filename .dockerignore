@@ -1,0 +1,15 @@
+# Build inputs only. Nothing listed here is copied into an image, and .bend-cache holds
+# gigabytes of measurement output that would otherwise be sent with every build context.
+# docker/archives/ is deliberately absent: the images bind-mount it.
+.git
+.bend-cache
+.scratch
+.venv
+venv
+node_modules
+__pycache__
+*.pyc
+.mypy_cache
+.ruff_cache
+.pytest_cache
+out

@@ -21,6 +21,13 @@ bend:
     bend2/base.bend: "ff90fb27ed19d5c7a6165170f28ad81562bf345b9a9e6134e5c2e326beff9de4"
   runner_for_source:
     bun: "1.4.5"
+  # Two --no-cache builds (2026-12-07) of docker/Dockerfile.bend gave the same layers and
+  # 249,715,124 bytes: the archive is bind-mounted, and the mtime rewrite is in the same
+  # RUN as the extraction (docs/offline-builds.md). The full list is "60622903..., 8e42c239...,
+  # db7a96bb..., 5f70bf18... (empty)" at 249,715,124 bytes, recorded in docker/layers.lock,
+  # keyed by Dockerfile; `make reproduce-images` builds twice and checks both the pair and
+  # that record.
+  image_reproducible: "yes, two --no-cache builds agree"
   # Recorded, not used in this phase (see Appendix K, R-05).
   verdict_available: false
   verdict_evidence: "measured 2026-11-23: `bend <file> --verdict` exits 3 with 'the kernel did not build (lean: Executable not found in $PATH); --verdict needs Lean v4.34.0'. The flag exists; the toolchain does not, in this image or the pinned image. See docs/research/2026-11-23-checker-canary.md."
@@ -38,7 +45,36 @@ oss-cad-suite:
     digest: "sha256:5fbcdb42e5b538e047f7f2614602d0c0ccfcff72003a038c7a8e6579a43b9d9e"
     built_from: "docker/Dockerfile.oss-cad-base over debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e, with a network; a prerequisite, not a published artifact"
     packages: "ca-certificates curl tar xz-utils python3 libstdc++6 zlib1g libreadline8 g++ make"
+    # This `digest:` is one build's id (2026-11-24), and ids are per build: they cover
+    # the build's creation time. What this file pins for the base is the input below.
+    # measured 2026-12-07, two --no-cache builds two minutes apart: identical layers
+    # (60622903..., 614f4a96...), identical config, 518,079,933 bytes; ids differed
+    # (0a8a9cf5..., d98e8ecc...). Two more builds that day, from a fresh apt fetch, gave
+    # those layers and 518,079,933 bytes again (ids 779f775f..., b4ca95fc...), and one other
+    # build of the same two layers read 518,084,029: four reads of one number and one of
+    # another over identical content, which is why `size` is recorded and not compared.
+    reproducible: "debian:bookworm-slim pinned by digest, SOURCE_DATE_EPOCH=1795132800; apt logs and /var/cache/ldconfig/aux-cache removed, every newer mtime rewritten to the epoch, and the build fails if one is left"
   offline_build: "2026-11-24: suite image sha256:41aa23592e969ab600b62be84b296259f9ccc2b4d2ce913826befdb3b0465f73 built with --network=none in 232.3s from the staged 754,324,403-byte archive; yosys 0.71+59, verilator 5.055 and iverilog 14.0 answer; tests.test_vector_path ran its Verilator DUT (27 tests, OK, 114.9s)"
+  # Measured on the suite image itself, 2026-12-07: two --no-cache builds of the mounted
+  # shape gave the same five layers - 60622903... and ddb4aa62... (the base's two),
+  # 18fa5ec1..., aca937f8..., and 5f70bf18... (the empty diff) - at 3,894,190,659 and
+  # 3,894,190,649 bytes. A layer's tar carries the mtimes its files had when that step
+  # finished, so the old COPY of the archive was a layer no later step could normalise; the
+  # bind mount and the extraction-plus-rewrite RUN are what removed the difference.
+  # The exports finished at that size (553.0s and 601.5s), where four attempts at the 7.2 GB
+  # shape stalled; a 516 MB export takes 105.9s and a 116 MB probe 3.6s.
+  # That five-layer list sits under `superseded` in docker/layers.lock, not as the record: its
+  # second layer is that base's apt layer, and the base rebuilt on 2026-12-07 moved it
+  # (ddb4aa62... at 516,039,631 bytes became 614f4a96... at 518,084,029) and moved the
+  # extraction layer under it. The record is the list re-measured over a fresh base -
+  # 60622903..., 614f4a96..., b2843921..., aca937f8..., 5f70bf18... (empty) - with
+  # `base_layers: 2`, so the base's two are recorded and not compared. The seven-layer shape
+  # the COPY version produced (its first two are the base's; its last is the empty diff, and
+  # it came with config e2c3987c...) is kept under `superseded` too: a baseline deleted once it
+  # is beaten cannot show what changed.
+  # A report ties two suite builds by the archive digest: the id still differs between builds
+  # because it covers the config, and the config carries the creation time.
+  reproducible: "yes, measured 2026-12-07: two --no-cache builds gave identical layer lists (docker/layers.lock)"
 
 node:
   required: ">=20"
@@ -52,6 +88,9 @@ node:
 # `bendeda 0.0.1` and `node v20.20.2`; its own config digest was
 # sha256:e8f59d4c1fd875c5acc34d4ccab5660d5b758f7f1bfc7d77cf20eb0c9421eb6a.
 offline_bases:
+  # These three digests are also the `FROM` lines: Dockerfile.harness (python, node),
+  # Dockerfile.bend and Dockerfile.oss-cad-base (debian). CI pulls them by digest
+  # before the build, so a moved tag cannot change what the build sees.
   python: "python:3.12-slim-bookworm@sha256:b1233897230b2046795042a642dc2a1849774c60469bb57d1a90622b501443a0"
   node: "node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0"
   debian: "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"

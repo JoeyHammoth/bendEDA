@@ -48,8 +48,8 @@ class TestJudgeGeneration(unittest.TestCase):
     def test_every_translated_law_gets_a_judge(self) -> None:
         judges, problems = tf.build_judges(self.model, self.manifest, self.laws)
         self.assertEqual(problems, [])
-        self.assertEqual(len(judges), 19)
-        self.assertEqual(len({judge.fn for judge in judges}), 19)
+        self.assertEqual(len(judges), 21)
+        self.assertEqual(len({judge.fn for judge in judges}), 21)
 
     def test_the_rewrite_binds_the_trace_not_the_law_binders(self) -> None:
         judges, _ = tf.build_judges(self.model, self.manifest, self.laws)
@@ -114,7 +114,7 @@ class TestEvaluation(unittest.TestCase):
         report = tf.evaluate(B1, traces=300, cycles=8)
         self.assertEqual(report.problems, [])
         self.assertEqual(report.exit_code(), tf.EXIT_OK, report.as_json())
-        self.assertEqual(len(report.rows), 19)
+        self.assertEqual(len(report.rows), 21)
         unexercised = [row.id for row in report.rows if row.exercised == 0]
         self.assertEqual(unexercised, [])
         disagreed = {row.id: row.first_disagreement for row in report.rows if row.disagreed}

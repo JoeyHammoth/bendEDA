@@ -68,6 +68,7 @@ the install, a GPU, a Bend install or Docker. Gates that do need an image report
 | One test file or class | `python -m unittest tests.test_gates.TestLockedPackOrdering -v` |
 | Schemas and task packages | `python -m bendeda validate --all` |
 | Secrets, licence headers, whitespace, oracle absence | `python tools/check_secrets.py .` (and the other `tools/check_*.py`) |
+| Links this project owns still resolve (needs network) | `python tools/check_links.py .` for relative paths; `python tools/check_links.py --external .` adds `github.com` and the Pages host |
 | Formatting and types, if installed | `ruff check .`, `mypy bendeda` |
 
 `make test`, `make hygiene` and `make validate` wrap the same commands where `make`

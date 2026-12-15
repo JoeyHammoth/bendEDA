@@ -46,6 +46,17 @@ rewrites a law to an equivalent form and updates both hash records — the manif
 - The mutants are hand-written. `law mutate` mutates the model, not the manifest, so it
   cannot generate these.
 
+## Update (2026-12-14)
+
+The base package gained two laws (`fifo_f17_push_increments_count`,
+`fifo_f18_pop_decrements_count`, for R14/R15) and `props_locked.sv` gained their two
+assertions, so every copy that declares a digest moved with it - the same maintenance
+cost as the correction below, arriving a second time. `correct/as_shipped` and
+`correct/rewritten` carry their own `LAWS.bend`, so both were rebuilt with the two
+laws; `rewritten` keeps its equivalent `is_lt(..., 3n)` phrasing of `fifo_s01`. The run
+above was re-executed after the change and reports the same GS 1.000 / GSp 1.000, with
+each entry failing exactly the rule it was seeded for.
+
 ## Correction (2026-11-28)
 
 The figure above was copied forward while it was false. `props_locked.sv` was rewritten

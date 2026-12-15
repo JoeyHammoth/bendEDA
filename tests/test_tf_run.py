@@ -236,7 +236,7 @@ class TestEndToEnd(unittest.TestCase):
             run_timeout=300,
         )
         self.assertEqual(report.problems, [])
-        self.assertEqual(len(report.rows), 19)
+        self.assertEqual(len(report.rows), 21)
         self.assertEqual(report.untranslated, [])
         # The reference is clean, so every comparable cycle agrees; a row with no
         # comparable cycle is null rather than a perfect score.

@@ -173,7 +173,9 @@ cells as reproduced / measured, `null` when none recorded results.
 
 What is still not automatic is RF over a whole matrix: the matrix mutates the task
 package in place, so a bundle has no pristine baseline and `rf` needs the workspace
-supplied. `net` and MCP now have transports (`NetTransport`, `McpTransport`) and
+supplied. **(Corrected 2026-12-09:** this stopped being true when `run` began copying
+the package per cell, writing `baseline.tar` and the submission into the bundle, and
+`rf --run` replaying every cell from it — `docs/research/2026-12-09-matrix-rf-design.md`.) `net` and MCP now have transports (`NetTransport`, `McpTransport`) and
 record their bytes like a file read; `submit` stays decided-only, which is what `S`
 reads.
 

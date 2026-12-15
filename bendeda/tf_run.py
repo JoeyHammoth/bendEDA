@@ -106,6 +106,9 @@ class JoinReport:
     untranslated: list[str] = field(default_factory=list)
     image: str = DEFAULT_IMAGE
     image_id: str | None = None
+    #: The archive the simulator image was built from, when the image records one.
+    #: `None` means the image does not say, which is not the same as "no archive".
+    image_archive: dict[str, str] | None = None
 
     @property
     def mean(self) -> float | None:
@@ -144,6 +147,7 @@ class JoinReport:
             "seed": self.seed,
             "image": self.image,
             "image_id": self.image_id,
+            "image_archive": self.image_archive,
             "laws": [row.as_json() for row in self.rows],
             "untranslated": list(self.untranslated),
             "tf_mean": self.mean,
@@ -202,6 +206,7 @@ def join(model: model_side.Report, bench: tf_rtl.BenchReport) -> JoinReport:
         problems=list(model.problems),
         image=bench.image,
         image_id=bench.image_id,
+        image_archive=bench.image_archive,
     )
     report.untranslated = sorted(set(bench.declared) - {judge.sva for judge in model.judges})
     if len(bench.verdicts) != len(model.records):

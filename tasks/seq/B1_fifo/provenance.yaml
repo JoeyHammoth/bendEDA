@@ -4,10 +4,12 @@
 # This is a DRAFT chain and it says so. One Freebuff session wrote the model,
 # laws, abstraction map, locked SVA, reference proofs and the C2 pack. Role
 # labels record which artifact belongs to which role; they do not record
-# independence, because there was none. The policy proxy that must log forbidden
-# reads does not exist yet (Phase 2), so `forbidden_reads_attested` is an
-# attestation by the author, not evidence, and `review.independence` is absent
-# rather than filled with a number nobody measured.
+# independence, because there was none. The policy proxy that logs protected reads
+# exists now (Phase 2, PRs #36 and #43), but it was not running when these artifacts
+# were written, so `forbidden_reads_attested` is an attestation by the author rather
+# than a proxy log, and `review.independence` is absent rather than filled with a
+# number nobody measured. (Corrected 2026-12-08: this comment said the proxy did not
+# exist yet, which stopped being true when Phase 2 landed.)
 #
 # `locked.by: unlocked` is a placeholder that keeps the sidecar schema-shaped
 # without claiming a Conductor signed anything.
@@ -21,7 +23,7 @@ artifacts:
     tools_allowed: ["fs-write:model.bend", bend_check]
     forbidden_reads_attested: ["oracle/**", "PROOF_ref.bend", "PROOF.bend", "bugs/**"]
   - path: LAWS.bend
-    sha256: d7e09ae4524858028e3e9cfbe337a124d050e54fb7d64500e636878dc231a0bc
+    sha256: 89a95f198ed87c5022dc05bfda84f4f030e48230f9b4d5fed017388092266692
     authored_by: LAA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
     model: {id: deepseek-v4.1-flash, digest: unpublished, family: deepseek}
@@ -32,11 +34,11 @@ artifacts:
     authored_by: LAA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
   - path: props_locked.sv
-    sha256: e743ea5bfd2cd9b6fffbfcb2e7083aeda5c74838368ddb3debc081fc1c6fb585
+    sha256: 9d0c5d7b167408252dbdd8fad0f0a94c205b0dd8201b1950e631b47f64e54845
     authored_by: LAA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
   - path: PROOF_ref.bend
-    sha256: 917a38c6e2ae29b9a5e307bc06bc9ff04ca5ef4f1dfb7259473a1c74c5e1ec06
+    sha256: 55a89efdbc6e645157631736945ad22d14da04a467a541db0a01ad5d517b1514
     authored_by: RPA
     run_id: freebuff-2026-11-24T14-00Z-b1fifo
     model: {id: deepseek-v4.1-flash, digest: unpublished, family: deepseek}

@@ -20,6 +20,7 @@ Tested properties:
 
 from __future__ import annotations
 
+import json
 import re
 
 import os
@@ -63,12 +64,22 @@ class TestPackageFiles(unittest.TestCase):
             {law.name for law in self.laws.laws},
             set(self.manifest.by_name),
         )
-        self.assertEqual(len(self.manifest.laws), 22)
+        self.assertEqual(len(self.manifest.laws), 24)
 
     def test_every_manifest_id_matches_its_law_name_prefix(self) -> None:
         for entry in self.manifest.laws:
             prefix = "fifo_" + entry.id.split("-")[1].lower() + entry.id.split("-")[2] + "_"
             self.assertTrue(entry.name.startswith(prefix), f"{entry.id}: {entry.name}")
+
+    def test_the_occupancy_arithmetic_is_a_law_and_not_an_exemption(self) -> None:
+        # R14 and R15 were declared conformance-only on 2026-12-13, when no law
+        # stated the increment or the decrement. Two laws state them now, one row
+        # each, so the exemption is gone; a later edit that deleted a law, or that
+        # re-exempted an id instead of covering it, would otherwise be invisible.
+        self.assertEqual(self.manifest.conformance_only, ("R12",))
+        covered = {req for entry in self.manifest.laws for req in entry.requirements}
+        self.assertIn("R14", covered)
+        self.assertIn("R15", covered)
 
     def test_every_witness_named_by_the_manifest_is_a_law(self) -> None:
         names = {law.name for law in self.laws.laws}
@@ -151,6 +162,49 @@ class TestPackageChecks(unittest.TestCase):
         self.assertNotIn("ALL PROOFS CHECK", output)
         self.assertIn("expected", output)
         self.assertIn("observed", output)
+
+
+class TestCorpusDeclaration(unittest.TestCase):
+    """A calibration entry that does not say what it violates cannot be judged."""
+
+    def setUp(self) -> None:
+        self.base = ROOT / "experiments" / "corpus" / "b1_fifo_rtl"
+        self.corpus = json.loads((self.base / "corpus.json").read_text(encoding="utf-8"))
+        spec = (TASK / "spec.md").read_text(encoding="utf-8")
+        self.known = set(re.findall(r"^\| (R\d+) \|", spec, re.M))
+
+    def test_the_specification_declares_the_requirements_the_entries_cite(self) -> None:
+        self.assertIn("R1", self.known)
+        self.assertIn("R13", self.known)
+        self.assertIn("R14", self.known)
+        self.assertIn("R15", self.known)
+
+    def test_the_entries_that_found_the_occupancy_gap_cite_its_ids(self) -> None:
+        # Both used to carry an empty list and a note that no requirement id covered
+        # the arithmetic. The ids exist now, so the citations are pinned: a later
+        # edit that drops them would reopen the gap silently.
+        cited = {entry["id"]: entry.get("requirement") for entry in self.corpus["entries"]}
+        self.assertEqual(cited["v01_count_off_by_one"], ["R14"])
+        self.assertEqual(cited["m01_pop_keeps_count"], ["R15"])
+
+    def test_every_mutated_entry_names_a_requirement_or_says_why_not(self) -> None:
+        mutated = [e for e in self.corpus["entries"] if e["kind"] != "correct"]
+        self.assertTrue(mutated, "a corpus with no mutant or seeded entry calibrates nothing")
+        for entry in mutated:
+            self.assertIn("requirement", entry, entry["id"])
+            self.assertIn("why_reference_passes", entry, entry["id"])
+            for requirement in entry["requirement"]:
+                self.assertIn(requirement, self.known, entry["id"])
+            if not entry["requirement"]:
+                self.assertIn(
+                    "requirement_note",
+                    entry,
+                    f"{entry['id']}: an empty requirement list needs the reason it is empty",
+                )
+
+    def test_every_entry_directory_exists(self) -> None:
+        for entry in self.corpus["entries"]:
+            self.assertTrue((self.base / entry["artifacts"]).is_dir(), entry["id"])
 
 
 if __name__ == "__main__":

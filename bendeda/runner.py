@@ -1,16 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The agent runner: one mount, one network, one proxy (issue #15).
+"""The agent runner: one mount, one internal network, one proxy (issue #15).
 
 `plan` prints the commands, `up` runs them in the order that makes the proxy the only
-egress (network, then proxy, then agent, each step gated on the previous answering),
-`down` removes them, and `check` refutes a live container afterwards. Every failure
-path in `up` tears down what it started, because a half-built sandbox is worse than
-none: the agent would exist without the proxy that governs it.
+egress (the internal network, the proxy, the proxy's egress leg, then the agent, each
+step gated on the previous answering), `down` removes them, and `check` refutes a
+live container afterwards. Every failure path in `up` tears down what it started,
+because a half-built sandbox is worse than none: the agent would exist without the
+proxy that governs it.
+
+The proxy has two legs and the agent has one. The internal network has no gateway, so
+the agent can reach the proxy and nothing else. The proxy is additionally attached to
+an ordinary bridge network, which is the route its `net` transport serves allowed
+endpoints over: dual-homing is what makes a `net` call an answer instead of a 502,
+without giving the agent a route of its own.
 
 What the checks buy is the property the issue asks for, stated as something a machine
 can refute: the agent container is attached to exactly one network, that network has
 no gateway, the only bind mount is the workspace, and the oracle is not reachable
-through any mount.
+through any mount. A container checked against both legs must be on exactly those
+two, and an internal egress network is refused: a second leg with no route would be a
+leg in name only.
 """
 
 from __future__ import annotations
@@ -29,6 +38,7 @@ from typing import Sequence
 
 DEFAULT_IMAGE = "bendeda/harness:0.0.1"
 DEFAULT_NETWORK = "bendeda-offline"
+DEFAULT_EGRESS = "bendeda-egress"
 PROXY_NAME = "bendeda-policy-proxy"
 AGENT_NAME = "bendeda-agent"
 PROXY_PORT = 8765
@@ -102,6 +112,7 @@ class AgentSpec:
     workspace: Path
     image: str = DEFAULT_IMAGE
     network: str = DEFAULT_NETWORK
+    egress: str = DEFAULT_EGRESS
     policy: Path | None = None
     events: Path | None = None
     command: tuple[str, ...] = ("--version",)
@@ -168,8 +179,13 @@ def plan(spec: AgentSpec) -> list[list[str]]:
         raise Unrunnable(f"workspace is not a directory: {workspace}")
     if spec.policy is None or spec.events is None:
         raise Unrunnable("a proxy policy and an event log are required: the proxy is the only egress")
+    if spec.egress == spec.network:
+        raise Unrunnable("the proxy's egress network must differ from the agent's internal network")
 
     network = ["docker", "network", "create", "--internal", spec.network]
+    # The proxy's second leg is an ordinary bridge: it has a gateway, because that is
+    # the route the `net` transport answers over. Only the proxy joins it.
+    egress = ["docker", "network", "create", spec.egress]
     proxy = [
         "docker", "run", "-d", "--name", PROXY_NAME, "--network", spec.network,
         *_host_user(),
@@ -184,7 +200,10 @@ def plan(spec: AgentSpec) -> list[list[str]]:
         # The proxy refuses the call after the allowance; `up`'s kill is only the
         # backstop for work the proxy never sees.
         proxy += ["--max-calls", str(spec.max_calls)]
-    return [network, proxy, agent_command(spec)]
+    # `docker run` takes one network, so the egress leg is attached after the proxy
+    # starts. Attaching it first would leave the proxy reachable from nowhere.
+    connect = ["docker", "network", "connect", spec.egress, PROXY_NAME]
+    return [network, egress, proxy, connect, agent_command(spec)]
 
 
 def agent_command(spec: AgentSpec, keepalive: bool = False) -> list[str]:
@@ -241,8 +260,13 @@ def up(spec: AgentSpec, run=None, wait=None) -> list[str]:
     no sandbox.
     """
     run = run or _run
-    network, proxy, _agent = plan(spec)
+    network, egress, proxy, connect, _agent = plan(spec)
     wait = wait or _wait_for_proxy
+    # The event log's directory is a bind source. Docker on Linux refuses a source
+    # that does not exist, while Docker Desktop creates it; the proxy needs somewhere
+    # to write before it starts.
+    if spec.events is not None:
+        Path(spec.events.parent).mkdir(parents=True, exist_ok=True)
     # Before anything is created: a mismatched image would otherwise fail later, inside
     # the sandbox, where the message looks like a bug in the command being run.
     stale = stale_image(spec.image, run)
@@ -251,17 +275,25 @@ def up(spec: AgentSpec, run=None, wait=None) -> list[str]:
     started: list[str] = []
     for name, argv in (
         ("network", network),
+        ("egress network", egress),
         ("proxy", proxy),
-        ("agent", agent_command(spec, keepalive=True)),
+        ("egress leg", connect),
     ):
         code, output = run(argv)
         if code != 0:
             down(spec, run)
             raise SandboxError(f"{name} did not start: {_last(output)}")
         started.append(name)
+    # The agent exists only once the proxy answers on the internal leg: a proxy that
+    # is still starting would look like the sandbox refusing the agent's first call.
     if not wait(spec, run):
         down(spec, run)
         raise SandboxError(f"the proxy never answered on port {PROXY_PORT}; the sandbox was removed")
+    code, output = run(agent_command(spec, keepalive=True))
+    if code != 0:
+        down(spec, run)
+        raise SandboxError(f"agent did not start: {_last(output)}")
+    started.append("agent")
     return started
 
 
@@ -273,9 +305,10 @@ def down(spec: AgentSpec, run=None) -> list[str]:
         code, output = run(["docker", "rm", "-f", name])
         if code != 0 and "no such" not in output.lower():
             problems.append(f"could not remove {name}: {_last(output)}")
-    code, output = run(["docker", "network", "rm", spec.network])
-    if code != 0 and "not found" not in output.lower():
-        problems.append(f"could not remove network {spec.network}: {_last(output)}")
+    for name in (spec.network, spec.egress):
+        code, output = run(["docker", "network", "rm", name])
+        if code != 0 and "not found" not in output.lower():
+            problems.append(f"could not remove network {name}: {_last(output)}")
     return problems
 
 
@@ -339,11 +372,18 @@ def _load(text: str) -> dict:
 def check(
     container: str,
     network: str,
-    workspace: Path,
+    workspace: Path | None,
     oracle: Path | None = None,
     run=_run,
+    egress: str | None = None,
 ) -> list[str]:
-    """Problems that would make this container an unmanaged agent. Empty means clean."""
+    """Problems that would make this container an unmanaged agent. Empty means clean.
+
+    `egress` names the proxy's second leg. The agent is checked without it (exactly
+    one network, whose only mount is the workspace); the proxy is checked with it
+    (exactly two networks). The agent's one-mount rule does not apply to the proxy —
+    it must mount its policy and event log — but the oracle rule still does.
+    """
     problems: list[str] = []
     code, output = run(["docker", "inspect", container])
     if code != 0:
@@ -353,17 +393,23 @@ def check(
     except json.JSONDecodeError as exc:
         return [f"docker inspect did not return JSON: {exc}"]
 
+    expected_networks = {network} | ({egress} if egress else set())
     attached = set((body.get("NetworkSettings") or {}).get("Networks") or {})
-    if attached != {network}:
-        problems.append(f"attached to {sorted(attached)}, expected only {network}")
+    if attached != expected_networks:
+        wanted = " and ".join(sorted(expected_networks))
+        problems.append(f"attached to {sorted(attached)}, expected only {wanted}")
     if "host" in attached:
         problems.append("attached to host networking")
 
     mounts = body.get("Mounts") or []
     sources = [_normalise_source(str(m.get("Source", ""))) for m in mounts if m.get("Source")]
-    expected = _normalise_source(_docker_path(workspace))
-    if sources != [expected]:
-        problems.append(f"mounts are {sources}, expected exactly [{expected}]")
+    if egress is None:
+        if workspace is None:
+            problems.append("checking the agent's mount needs a workspace")
+        else:
+            expected = _normalise_source(_docker_path(workspace))
+            if sources != [expected]:
+                problems.append(f"mounts are {sources}, expected exactly [{expected}]")
     if oracle is not None:
         target = _normalise_source(_docker_path(oracle))
         for source in sources:
@@ -380,6 +426,22 @@ def check(
         return problems + [f"docker network inspect did not return JSON: {exc}"]
     if not net.get("Internal"):
         problems.append(f"network {network} is not internal, so it has a route off the machine")
+    if egress is not None:
+        if egress == network:
+            problems.append("the proxy's egress leg is the internal network")
+            return problems
+        code, output = run(["docker", "network", "inspect", egress])
+        if code != 0:
+            problems.append(f"cannot inspect egress network {egress}")
+            return problems
+        try:
+            leg = _load(output)
+        except json.JSONDecodeError as exc:
+            return problems + [f"docker network inspect did not return JSON: {exc}"]
+        if leg.get("Internal"):
+            problems.append(
+                f"egress network {egress} is internal, so the proxy has no route off the machine"
+            )
     return problems
 
 

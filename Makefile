@@ -4,7 +4,7 @@
 
 PY ?= python
 
-.PHONY: help install test lint hygiene validate site-check vectors bend-fetch all clean
+.PHONY: help install test lint hygiene validate site-check vectors bend-fetch eda-gates reproduce-images all clean
 
 help:
 	@echo "make install     install the package in editable mode with dev extras"
@@ -14,6 +14,8 @@ help:
 	@echo "make validate    validate schemas and task packages"
 	@echo "make site-check  structural checks on the GitHub Pages site"
 	@echo "make vectors     compile the fixture and run the L1 trace gate (needs bun)"
+	@echo "make eda-gates   the three gates the tools runner runs (needs bun and Docker)"
+	@echo "make reproduce-images  build the bend image twice, compare its layers and docker/layers.lock"
 	@echo "make all         test + hygiene + validate + site-check"
 
 install:
@@ -31,6 +33,8 @@ hygiene:
 	$(PY) tools/check_license_headers.py .
 	$(PY) tools/check_whitespace.py .
 	$(PY) tools/check_links.py .
+	$(PY) tools/check_base_pins.py
+	$(PY) tools/check_layer_citations.py .
 	$(PY) tools/check_oracle_absence.py .
 
 validate:
@@ -41,6 +45,17 @@ site-check:
 
 bend-fetch:
 	$(PY) tools/fetch_bend.py
+
+eda-gates: bend-fetch
+	$(PY) tools/eda_gates.py
+
+# The one image small enough to build twice on a laptop. The suite image is checked the
+# same way where the export works; on a host where it stalls, the check exits 3 rather
+# than claiming a pass. Staging first: docker/archives/README.md has the digest-checked
+# download.
+reproduce-images:
+	$(PY) tools/check_image_reproducible.py docker/Dockerfile.bend --tag bendeda/reproduce-check-bend \
+		--baseline docker/layers.lock
 
 vectors: bend-fetch
 	$(PY) -m bendeda conformance compile 		--model experiments/fixtures/toy_counter/model.bend --out .bend-cache/out/model.mjs

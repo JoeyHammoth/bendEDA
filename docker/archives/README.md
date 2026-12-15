@@ -2,7 +2,7 @@
 
 Empty by default, and it stays empty in git: `*.tar.gz` and `*.tgz` here are ignored.
 
-`docker/Dockerfile.bend` and `docker/Dockerfile.oss-cad` copy this directory and use a
+`docker/Dockerfile.bend` and `docker/Dockerfile.oss-cad` mount this directory and use a
 staged archive in preference to the network. When the archive for the build
 architecture is present, the image needs no `curl`, no CA bundle and no `apt-get` — it
 builds with `docker build --network=none`. The pinned sha256 is checked on both paths,
@@ -31,6 +31,13 @@ echo "6e200a57cb7cc47a8a1a4772e3feda3777917edcb3fa5e8ee5743d962d265a7e  docker/a
 docker build -f docker/Dockerfile.oss-cad-base -t bendeda/oss-cad-base:2026-11-20 .
 docker build --network=none -f docker/Dockerfile.oss-cad -t bendeda/oss-cad:2026-11-20 .
 ```
+
+Both Dockerfiles mount this directory instead of copying it. A `COPY` of the archive is a
+layer of its own, and its tar keeps the build's wall clock on the directories the engine
+creates, which no later step can normalise; mounting keeps the archive out of the image and
+lets the extraction and the mtime rewrite share one `RUN` (`docs/offline-builds.md`).
+Pinning a staged file's mtime is not a workaround: the timestamp that matters is the one
+the engine stamps on the directories, not the one you staged.
 
 `docs/offline-builds.md` explains why this replaced the internal-network mirror: the
 Dockerfile can fetch from a mirror, but BuildKit cannot be attached to a custom

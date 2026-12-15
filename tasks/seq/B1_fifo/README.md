@@ -8,9 +8,9 @@ against this package would be a rehearsal, not a result.
 
 | File | Role | State |
 |---|---|---|
-| `spec.md` | natural-language requirement, R1-R12 | complete |
+| `spec.md` | natural-language requirement, R1-R15 | complete |
 | `model.bend` | reference model: `count`, `is_full`, `is_empty`, `dout`, `step`, `reset` | complete |
-| `LAWS.bend` | 19 laws: 3 safety, 13 functional/refinement, 3 witnesses | complete, lint-clean |
+| `LAWS.bend` | 24 laws: 3 safety, 18 functional/refinement, 3 witnesses | complete, lint-clean |
 | `PROOF_ref.bend` | reference proofs, one per law | complete, `ALL PROOFS CHECK` |
 | `laws.manifest.yaml` | ids, classes, priorities, requirements, witnesses, translations, per-law `fidelity_plan` | complete |
 | `abs.yaml` | RTL-to-model abstraction map, assumptions, reduced parameters | complete |
@@ -35,7 +35,7 @@ cat tasks/seq/B1_fifo/model.bend tasks/seq/B1_fifo/LAWS.bend \
     tasks/seq/B1_fifo/PROOF_ref.bend > /tmp/b1.bend
 bun .bend-cache/bend-2.0.40/bend2/main.ts /tmp/b1.bend   # ALL PROOFS CHECK
 python -m bendeda law lint tasks/seq/B1_fifo              # 0 findings
-python -m unittest tests.test_b1_fifo -v                  # 10 tests
+python -m unittest tests.test_b1_fifo -v                  # 15 tests
 
 # LA3 needs the proofs, and `law mutate` takes one law file:
 cat tasks/seq/B1_fifo/LAWS.bend tasks/seq/B1_fifo/PROOF_ref.bend > /tmp/laws.bend
@@ -52,20 +52,32 @@ values.
 
 | Gate | Result | Evidence |
 |---|---|---|
-| **LA1** typing and proof | **pass** | 22/22 laws closed; `ALL PROOFS CHECK` on the composed book |
+| **LA1** typing and proof | **pass** | 24/24 laws closed; `ALL PROOFS CHECK` on the composed book |
 | **LA2** witnesses | **pass (model level)** | the 3 witnesses are closed laws: reaches full, reaches empty, reaches half |
 | **LA3** model sensitivity | **pass** | 51 mutants, 51 killed, kill rate 1.00 against a 0.9 bar; the ten survivors of the previous run are killed by three post-state laws (below) |
 | **LA4** design discrimination | **pass (corpus)** | `experiments/corpus/b1_fifo_rtl`: GS 1.000 (mutant 3/3, seeded 10/10), GSp 1.000 (3/3 correct); seven of the eight declared variants have entries, the eighth is recorded as unobservable |
 | **LA5** implementation neutrality | partial | three structurally different FIFOs are accepted by the same `lint` and `formal`, but one session wrote all three |
 | **LA6** coverage and parity | skip | C2 is provisional; parity would be confounded |
-| **LA7** translation fidelity | skip | both sides now run separately: the model side is 19 rows over 1,000 traces x 8 cycles with zero disagreements (`bendeda/tf.py`), and the RTL side is an assertion-observing Verilator bench (`bendeda/tf_rtl.py`) that is clean on the reference and fires `p_pop_full_count` / `p_pop_full_next_head` at cycle 2 on `m01` / `v06`. They are not joined, so TF is still not a number; design and remaining steps are `docs/research/2026-11-28-tf-run-design.md` |
+| **LA7** translation fidelity | **pass on the reference; the `m01` control fails as intended** | 10,000 traces x 8 cycles, seed 20261128 on the reference submission: all 19 laws exercised, 343,068 comparable law-cycles, mean 1.0000, min 1.0000, exit 0. On `m01_pop_keeps_count`, the 10,000-trace control (same command, seed 20261128, on a native Linux filesystem): 19/19 laws exercised, 274,236 comparable law-cycles, mean 0.9107, min 0.1512, exit 1 — FIFO-F-06 `tf = 0.151` (384 agreed / 2,156 disagreed / 310 unplanned) and FIFO-F-16 `tf = 0.152` (289/1,619/209), the other 17 laws 1.0000. The 500-trace run on the same mutant agrees (mean 0.9141, min 0.1791). Both halves were re-run in one job on one image digest (the `tf-control` workflow): reference mean 1.0000, mutant mean 0.9107, comparison verdict `expected` — run [`47646257359`](https://github.com/JoeyHammoth/bendEDA/actions/runs/47646257359) and its dispatch rerun [`47648839883`](https://github.com/JoeyHammoth/bendEDA/actions/runs/47648839883), reports on the draft release `evidence/tf-controls-2026-12-06`. Design, both measurements and the reproducing command: `docs/research/2026-11-28-tf-run-design.md` |
 | **LA8** provability cap | **pass** | longest reference proof is 8 lines; no law needs induction |
 | **LA9** independence | skip | one session wrote every artifact |
 
 Law coverage is every requirement except R12 (pointer wrap-around), which is
-declared conformance-only. R13 was added to the specification because the idle
-behaviour was stated without an id, and `fifo_f14` is its law. `law lint` reports
-zero findings over all fifteen rules, with and without the full mutation report.
+declared conformance-only because it needs pointer-level observation. R14 and R15
+are the occupancy increment and decrement, added to the specification 2026-12-13
+and declared conformance-only then because no law stated the arithmetic; since
+2026-12-14 `fifo_f17_push_increments_count` and `fifo_f18_pop_decrements_count`
+state the `Half` row of each, and `fifo_f01`/`fifo_f06` now carry R14/R15 on the
+`Empty` and `Full` rows, which at `D = 2` is the whole of both claims. R13 was added
+to the specification because the idle behaviour was stated without an id, and
+`fifo_f14` is its law. `law lint` reports zero findings over all fifteen rules, with
+and without the full mutation report.
+
+Two of those measurements did not move with the laws, and are still the earlier run:
+LA3's 51/51 was measured against the 22-law file (the two new laws can only raise the
+kill count, and the run costs ~50 minutes), and LA7 exercised the 19 laws that had a
+translation then. `fifo_f17`/`fifo_f18` are proven and elaborated but not
+trace-measured: `tf run` needs Docker, which was down on 2026-12-14.
 
 ### LA3, measured
 
@@ -153,12 +165,15 @@ close by evaluation here.
   LC(C3) parity is confounded and must not be reported.
 - **The oracle pack and the seeded-bug corpus.** No OAA artifact exists, so
   LA4/LA5 cannot run and `variants.yaml` declares its generator rather than
-  implementing it.
+  implementing it. The plan is `docs/research/2026-12-09-b1-oracle-and-bug-corpus-plan.md`
+  (2026-12-09): what the pack contains, the read list the proxy can log, and why the
+  corpus is the artifact to write first.
 - **SVA coverage.** `props_locked.sv` is now written in the subset the pinned Yosys
   parses, elaborates, and its BMC job passes on a reference FIFO; `props_c2.sv` is
-  still unelaborated. Elaboration is not LA7: no TF traces are computed, so translation
-  fidelity remains unmeasured, and the `.sby` job is run against a scratch reference,
-  not against a scored submission. One translation defect found by the corpus is fixed:
+  still unelaborated. Elaboration is not LA7: translation fidelity is measured
+  separately by `bendeda tf run` over the reference and the mutant (LA7 row); what is
+  still unmeasured is `props_c2.sv`, and the `.sby` job is run against a scratch
+  reference, not against a scored submission. One translation defect found by the corpus is fixed:
   the two ordering laws used to compare `dout` with the implementation's own `second_q`,
   which is the abstraction map's `b` under another name, so a design that stored the
   wrong datum there satisfied its own law. They now miter a shadow transcription of

@@ -13,6 +13,7 @@ the appendices there win over any page in this directory.
 | [`proof_cookbook.md`](proof_cookbook.md) | reference | you are writing a proof and need the idioms that close under the pin |
 | [`cookbook/`](cookbook/) | examples | you want nine runnable proofs rather than prose about them |
 | [`research/`](research/) | explanation | you want the measurement behind a decision |
+| [`releases/`](releases/) | release note | you are reviewing the wording a release publishes with its artifacts |
 | [`wiki/`](wiki/) | project log | you want the decision log, the phase plan or the agent roles |
 
 ## Research notes
@@ -29,6 +30,9 @@ are dated because a note is a report on a moment, not a description of the prese
 | [`2026-11-24-proof-cookbook.md`](research/2026-11-24-proof-cookbook.md) | 23 proof examples across S1-S9, and the one that must be refused |
 | [`2026-11-24-sealed-oracle.md`](research/2026-11-24-sealed-oracle.md) | deterministic archive, Merkle commitment, verification without a key |
 | [`2026-11-28-tf-run-design.md`](research/2026-11-28-tf-run-design.md) | what `tf run` has to compute, and what each of its four steps measured |
+| [`2026-11-28-tool-replay-design.md`](research/2026-11-28-tool-replay-design.md) | why a replay records tool results instead of re-running tools, and the four levels of "reproduced" |
+| [`2026-12-09-matrix-rf-design.md`](research/2026-12-09-matrix-rf-design.md) | why a run bundle has no baseline or submission today, and the copy-and-snapshot that makes RF over a matrix computable |
+| [`2026-12-09-b1-oracle-and-bug-corpus-plan.md`](research/2026-12-09-b1-oracle-and-bug-corpus-plan.md) | the two OAA artifacts B1 is missing, and what "independent" can be measured against |
 
 ## Where a change goes
 
@@ -37,4 +41,5 @@ are dated because a note is a report on a moment, not a description of the prese
 | a command, flag or exit code | `CLI` table in [`../README.md`](../README.md), `wiki/Running-the-CLI.md`, and `site/index.html` if it is on the front page |
 | a metric or a threshold | the definition in `bendeda/metrics/core.py` first, then the design document's §10 table |
 | a decision, or a decision reversed | `wiki/Decision-Log.md`, newest first, with what it cost |
+| a release's wording | `docs/releases/`, which is the file uploaded as that release's `README.md`; `tools/check_release_numbers.py --assets <downloaded assets>` compares its figures and file table with the release's own reports |
 | a gate's behaviour | the corpus README under `experiments/corpus/`, with the command that produced the numbers |

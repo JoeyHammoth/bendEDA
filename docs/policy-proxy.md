@@ -74,10 +74,9 @@ proxy: listening on http://127.0.0.1:8765, default deny, 5 rule(s), serving fs, 
   would leave the allowlist the decision was made under. There is no
   resolution-time filter for private addresses: a rule that names one is served.
   `--no-net` keeps the old behaviour: decided, answered 501, no result line. The
-  proxy needs a route for this to return anything: run from the host it has one, but
-  the runner's proxy container is attached only to the internal network, so a `net`
-  call inside the sandbox answers 502 until it is dual-homed. That wiring is the
-  rest of #15's container work, not a missing branch here.
+  proxy needs a route for this to return anything: run from the host it has one, and
+  the runner attaches it to an ordinary bridge network as a second leg, so a `net`
+  call inside the sandbox is served while the agent's only network stays internal.
 - **MCP** tools are served through a pinned stdio server, one process per call, with
   the real `initialize` → `notifications/initialized` → `tools/call` handshake. The
   program comes from `--mcp` (`{"tools": {"bend-mcp": ["python", "-m", ...]}}`),
@@ -90,18 +89,59 @@ proxy: listening on http://127.0.0.1:8765, default deny, 5 rule(s), serving fs, 
   `replay --results` checks them exactly as it checks a file read, and `rf` can
   serve them to a re-run.
 
-## The runner: one mount, one network
+## The runner: one mount, one network for the agent
 
-`bendeda runner plan` prints the sandbox and starts nothing. `bendeda runner check`
-inspects a running container and reports every way it is not the sandbox the issue
-asks for: attached to another network, attached to host networking, mounting anything
-besides the workspace, or mounting a directory that contains the oracle.
+`bendeda runner plan` prints the sandbox and starts nothing. It creates the internal
+network with no gateway, an ordinary bridge network for the proxy's egress leg, the
+proxy on the internal network, a `docker network connect` that attaches the egress
+leg, and the agent on the internal network alone. `bendeda runner check` inspects a
+running container and reports every way it is not the sandbox the issue asks for:
+attached to another network, attached to host networking, mounting anything besides
+the workspace, or mounting a directory that contains the oracle. Checked with
+`--egress`, the container must be on exactly the two legs, and the egress network must
+not be internal — a second leg with no route would make `net` a promise.
+
+The two legs, and who may join each:
+
+```text
+                 host / other containers
+                           |
+                  bendeda-egress
+                  (bridge, gateway)
+                           |
+                bendeda-policy-proxy
+                           |
+                  bendeda-offline
+                (--internal, no gateway)
+                           |
+                    bendeda-agent
+```
+
+Only the proxy is on both networks. The agent reaches the proxy by name on the
+internal leg and has no route anywhere else.
+
+Inspect the legs after `up`:
+
+```console
+$ docker inspect bendeda-policy-proxy \
+    --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}'
+bendeda-egress bendeda-offline
+$ docker inspect bendeda-agent \
+    --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}'
+bendeda-offline
+$ docker network inspect bendeda-offline --format '{{.Internal}}'
+true
+$ docker network inspect bendeda-egress --format '{{.Internal}}'
+false
+```
 
 ```console
 $ bendeda runner plan --workspace tasks --policy tests/fixtures/proxy/policy.json \
     --events .bend-cache/events/run.jsonl
 $ bendeda runner check bendeda-agent-demo --workspace tasks --oracle oracle_sealed
-runner check: bendeda-agent-demo is attached only to bendeda-offline and mounts only .../tasks
+runner check: bendeda-agent-demo is attached to bendeda-offline and mounts only .../tasks
+$ bendeda runner check bendeda-policy-proxy --egress bendeda-egress
+runner check: bendeda-policy-proxy is attached to bendeda-offline and bendeda-egress; the egress leg has a route
 $ echo $?
 0
 ```
@@ -113,6 +153,12 @@ agent: urllib.request.urlopen('http://github.com')  → blocked: URLError (name 
 agent → proxy: fs-read seq/B1_fifo/spec.md   → 200, rule read-workspace
 agent → proxy: fs-read ../oracle_sealed/x    → 403, rule escape
 ```
+
+Measured again on 2026-12-06 with the dual-homed runner: `docker inspect` reported
+`bendeda-policy-proxy` on `bendeda-offline` and `bendeda-egress`, `bendeda-agent` on
+`bendeda-offline` only, both `runner check` invocations exited 0 (the agent with a
+workspace, the proxy with `--egress`), the agent's request to `http://github.com` still
+failed to resolve, and `runner down` removed both networks.
 
 The same check on the repository root instead of `tasks/` fails, correctly: the
 oracle is inside that mount, so it is reachable. Getting that verdict right needed
@@ -137,8 +183,12 @@ $ <proxy call: fs-read seq/B1_fifo/spec.md>      → 200
 $ <proxy call: fs-read ../oracle_sealed/x>       → HTTPError 403: Forbidden
 
 $ bendeda runner down
-runner down: removed the agent, the proxy and the network bendeda-offline
+runner down: removed the agent, the proxy and the networks bendeda-offline and bendeda-egress
 ```
+
+`up` also creates the event log's directory before it starts anything: that directory
+is a bind source, and Docker on Linux refuses a source that does not exist, while
+Docker Desktop quietly creates it.
 
 Every failure path in `up` tears down before it raises. That is not tidiness: an
 agent container that exists without its proxy is the one state worse than no sandbox,
@@ -366,7 +416,7 @@ inside it; Windows has no uid, so it keeps the image user.
 
 ```console
 $ bendeda run --matrix experiments/matrices/smoke.json --dry-run
-{"n": 1, "cell": "C0-toy_counter-s1", "task": "toy_counter", "arm": "C0", "seed": 1}
+{"n": 1, "cell": "C0-toy_counter-s1", "task": "toy_counter", "arm": "C0", "seed": 1, "network": "bendeda-offline", "egress": "bendeda-egress"}
 run: 1 cell(s) in smoke; nothing was executed
 
 $ bendeda run --matrix experiments/matrices/smoke.json --limit 1
@@ -375,6 +425,11 @@ run: 1 cell(s), 0 complete, 1 incomplete
 $ echo $?
 3
 ```
+
+`network` and `egress` are the two legs the cell would create, with the matrix
+defaults folded in: `smoke.json` names only the internal network, and the dry run
+still says which egress bridge the proxy would join. A cell that actually runs
+records the same pair in `environment.json`.
 
 Each cell starts a sandbox, runs `command` inside it, records the submission, tears the
 sandbox down, re-executes the declared gates on the artifacts, and writes `events.jsonl`,
@@ -420,13 +475,47 @@ a command-only cell. `bendeda rf --summary <dir>` reports RF over every `rf.json
 below a run root as reproduced / measured, `null` when nothing was measured. `run`
 writes `submission_sha256` in `cell.json`, so a cell carries its own expectation.
 
+### A whole run, from the bundles alone
+
+```console
+$ bendeda rf --run .bend-cache/runs/B1-sweep --policy policy.json
+  C0-B1_fifo-s1: reproduced - the submission digest and S match
+  C0-B1_fifo-s2: unmeasured - the bundle has no baseline.tar
+rf: 1/1 measured cell(s) reproduced, RF 1.000 over 2 cell(s)
+```
+
+`run` gives each cell a copy of the task package, so the package is never written
+to and two cells of one task cannot inherit each other's leftovers. The bundle
+keeps both ends of the run: `baseline.tar` is a `canonical_tar` of the tree the arm
+started from (`cell.json` records its digest, byte count and the directory list,
+because a tar of files cannot carry an empty `submission/`), `submission/` is what
+the arm left, and `command` and `visible_gates` are what a replay would need to ask
+the same question again.
+
+`rf --run` replays each bundle from its own baseline, checks the tar against the
+recorded digest, and writes that cell's `rf.json`. A bundle with no baseline, a
+tampered one, or no recorded command is **unmeasured** and named with its reason — replaying the cells that happened to have a workspace would report a rate over a
+subset nobody chose. Exit 3 when nothing was measured, 1 when a measured cell
+diverged, 0 when every measured cell was reproduced.
+
+`V` is re-run only when `--gates` names the gates, because that needs the simulator
+image; without it the comparison is the submission digest and `S`, and
+`V_reproduced` stays `null` rather than being reported as a match. `O` is never
+compared here: the pack is scored on another host.
+
 ## What does not exist yet
 
-- **RF over a matrix without a volunteer.** `rf` measures a cell when a workspace and
-  the arm's command are supplied. `run` records the digest but does not re-run cells
-  itself, and a workspace mutated in place leaves no pristine baseline in the bundle:
-  `rf --summary` averages the cells that were replayed, not every cell of the matrix.
-  `O` is still not reproduced here, because the pack is scored on another host.
+- **`O` in a replay.** The pack is scored where it is decrypted, so a bundle without
+  an `oracle.json` leaves `O_reproduced` `null`. RF here is a claim about `S` and `V`.
+- **`V` in a matrix replay unless it is asked for.** `rf --run` re-executes the gates
+  only when `--gates` names them, because that needs the simulator image. Without the
+  flag a divergence in `V` is outside what the number measured, and the report says so
+  rather than implying the verdicts matched.
+- **The task package's own layout for submissions.** `run` names the submission
+  `<task>/submission` under the workspace, which is the resource an arm submits and the
+  directory a package built for a study run has. A fixture whose arm writes elsewhere
+  (the smoke matrix's arm writes nothing) records no digest, and its cell is then
+  unmeasured rather than reproduced.
 - **A private-address check for `net`.** The policy is the allowlist; there is no
   resolution-time filter for loopback, link-local or metadata addresses.
 - **Running the oracle pack here.** `run` cannot compute `O`; it stays absent until the

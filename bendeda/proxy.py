@@ -322,9 +322,9 @@ class NetTransport:
 
     The agent's container has no route off the machine, so this is not a
     convenience: without it the agent's network calls could only fail. The proxy
-    itself must have a route: run from the host it does; the runner's proxy container
-    is attached only to the internal network, so a `net` call there answers 502 until
-    the proxy is given a second, egress-capable network.
+    itself must have a route: run from the host it does, and the runner attaches it to
+    an ordinary bridge network as a second leg, so a `net` call inside the sandbox is
+    served here while the agent's only network stays internal.
 
     What this does not do: refuse a literal private host that a policy pins. The
     policy is the allowlist, and a rule that names `127.0.0.1` or a metadata service

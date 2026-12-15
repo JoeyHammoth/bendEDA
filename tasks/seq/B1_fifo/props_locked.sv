@@ -144,6 +144,12 @@ module b1_fifo_props #(
         // FIFO-F-05
         if (pop_only_d && count_d == 0)
           p_pop_empty_noop: assert (count_q == 0);
+        // FIFO-F-17: R14's Half row. The Empty row is FIFO-F-01.
+        if (push_only_d && count_d == 1)
+          p_push_half_count: assert (count_q == 2);
+        // FIFO-F-18: R15's Half row. The Full row is FIFO-F-06.
+        if (pop_only_d && count_d == 1)
+          p_pop_half_count: assert (count_q == 0);
         // FIFO-F-06, FIFO-F-07
         if (pop_only_d && count_d == D) begin
           p_pop_full_count: assert (count_q == D - 1);

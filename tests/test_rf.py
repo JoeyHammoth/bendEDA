@@ -9,9 +9,11 @@ the answer came from the store; and that a different call is a miss, not a fresh
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,9 +22,10 @@ import unittest
 from pathlib import Path
 
 from bendeda.budget import Limits
+from bendeda.oracle import canonical_tar
 from bendeda.proxy import AuditLog, Policy, Workspace, serve
 from bendeda.replay import submission_digest
-from bendeda.rf import load_expected, replay_outcome, summarise
+from bendeda.rf import load_expected, replay_outcome, replay_run, summarise
 
 ROOT = Path(__file__).resolve().parents[1]
 ARM = ROOT / "tests" / "fixtures" / "arm" / "proxy_arm.py"
@@ -247,6 +250,136 @@ class TestRf(unittest.TestCase):
         self.assertEqual(
             load_expected(path), {"submission_sha256": "a" * 64, "S": 1, "V": 0}
         )
+
+
+def record_background_run(tmp: Path, text: str = "alpha") -> tuple[Path, Path, Path]:
+    """Record one run of the fixture arm through a real proxy, as `bendeda run` would."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    source = tmp / "recorded"
+    (source / "tasks" / "toy_counter" / "submission").mkdir(parents=True)
+    (source / "tasks" / "a").write_text(text, encoding="utf-8")
+    policy = Policy.load(POLICY)
+    events = tmp / "original" / "events.jsonl"
+    results = tmp / "original" / "results"
+    log = AuditLog(events, run_id="original", results_dir=results)
+    server = serve(policy, log, port=0, workspace=Workspace(source, policy=policy))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        completed = subprocess.run(
+            [sys.executable, str(ARM)],
+            cwd=source,
+            env={**os.environ, "BENDEDA_PROXY_URL": f"http://127.0.0.1:{server.server_address[1]}"},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    if completed.returncode:
+        raise AssertionError(completed.stderr)
+    return events, results, source
+
+
+class TestReplayRun(unittest.TestCase):
+    """RF over a run root: each cell replays from its own bundle, or is named unmeasured."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.runs = self.root / "runs"
+
+    def bundle(
+        self, label: str = "C0-toy_counter-s1", *, workspace: bool = True, tamper: bool = False
+    ) -> Path:
+        events, results, source = record_background_run(self.root / label)
+        bundle = self.runs / "smoke" / label
+        bundle.mkdir(parents=True)
+        shutil.copy2(events, bundle / "events.jsonl")
+        shutil.copytree(results, bundle / "results")
+        good = canonical_tar(source)
+        (bundle / "baseline.tar").write_bytes(good + b"\0" if tamper else good)
+        data = {
+            "cell": label,
+            "task": "toy_counter",
+            "arm": "C0",
+            "seed": 1,
+            # What the arm actually wrote, which is the bundle's own claim to carry.
+            "submission": "tasks/toy_counter/submission",
+            "submission_sha256": submission_digest(
+                source / "tasks" / "toy_counter" / "submission"
+            ),
+            "S": 1,
+            "V": None,
+            "command": [sys.executable, str(ARM)],
+            "visible_gates": [],
+        }
+        if workspace:
+            data["workspace"] = {
+                "source": str(source),
+                "tar": "baseline.tar",
+                "digest": hashlib.sha256(good).hexdigest(),
+                "bytes": len(good),
+                # An empty submission directory has no file for a tar to carry.
+                "directories": [
+                    "tasks",
+                    "tasks/toy_counter",
+                    "tasks/toy_counter/submission",
+                ],
+            }
+        (bundle / "cell.json").write_text(json.dumps(data), encoding="utf-8")
+        return bundle
+
+    def test_a_cell_replays_from_the_baseline_in_its_bundle(self) -> None:
+        bundle = self.bundle()
+
+        data = replay_run(self.root / "runs", Policy.load(POLICY))
+
+        self.assertEqual(data["cells"], 1)
+        self.assertEqual(data["measured"], 1)
+        self.assertEqual(data["reproduced"], 1)
+        self.assertEqual(data["rf"], 1.0, data["unmeasured"])
+        self.assertTrue((bundle / "rf.json").is_file())
+        written = json.loads((bundle / "rf.json").read_text(encoding="utf-8"))
+        self.assertEqual(written["cell"], "C0-toy_counter-s1")
+        self.assertIsNone(written["V_reproduced"], "V was not named, so it is not a match")
+
+    def test_a_bundle_without_a_baseline_is_unmeasured_not_skipped(self) -> None:
+        self.bundle(workspace=False)
+
+        data = replay_run(self.root / "runs", Policy.load(POLICY))
+
+        self.assertEqual(data["cells"], 1)
+        self.assertEqual(data["measured"], 0)
+        self.assertIsNone(data["rf"])
+        self.assertIn("baseline", data["unmeasured"][0]["reason"])
+
+    def test_a_tampered_baseline_is_not_replayed(self) -> None:
+        self.bundle(tamper=True)
+
+        data = replay_run(self.root / "runs", Policy.load(POLICY))
+
+        self.assertEqual(data["measured"], 0)
+        self.assertIsNone(data["rf"])
+        self.assertIn("does not match the digest", data["unmeasured"][0]["reason"])
+
+    def test_a_diverged_cell_is_counted_against_the_run(self) -> None:
+        self.bundle()
+        other = self.bundle("C0-toy_counter-s2")
+        data = json.loads((other / "cell.json").read_text(encoding="utf-8"))
+        data["submission_sha256"] = "0" * 64
+        (other / "cell.json").write_text(json.dumps(data), encoding="utf-8")
+
+        report = replay_run(self.root / "runs", Policy.load(POLICY))
+
+        self.assertEqual((report["cells"], report["measured"], report["reproduced"]), (2, 2, 1))
+        self.assertEqual(report["rf"], 0.5)
+        diverged = [b for b in report["bundles"] if b["rf"] is False]
+        self.assertEqual(diverged[0]["cell"], "C0-toy_counter-s2")
 
 
 if __name__ == "__main__":
