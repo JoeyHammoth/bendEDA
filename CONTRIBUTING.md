@@ -78,6 +78,22 @@ pip install -e ".[dev]"
 Windows PowerShell 5.1 rejects `&&` as a statement separator, so the install
 steps are one line each.
 
+The same quickstart in cmd.exe on Windows 11 (Version 10.0.26300.9974) with
+Python 3.14.7, in a clean clone, also reached a green test run. cmd.exe does not
+accept `.` before a script, so the activation line is different:
+
+```bat
+git clone https://github.com/JoeyHammoth/bendEDA
+cd bendEDA
+python -m venv .venv
+.venv\Scripts\activate.bat
+pip install -e ".[dev]"
+```
+
+`bendeda --version` printed `bendeda 0.0.1`, `bendeda validate --all` printed
+`validate: 5 schema(s) valid, 1 task package(s) checked`, and
+`python -m unittest discover -s tests` ended in `OK (skipped=17)` after 545 tests.
+
 The dev container (or a Codespace) uses `.devcontainer/devcontainer.json`:
 `mcr.microsoft.com/devcontainers/python:3.12-bookworm` with Node 20, and its
 `postCreateCommand` already runs `pip install --user -e '.[dev]'` and the test
