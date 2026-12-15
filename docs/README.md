@@ -6,7 +6,8 @@ the appendices there win over any page in this directory.
 
 | Page | Job | Read it when |
 |---|---|---|
-| [`wiki/Running-the-CLI.md`](wiki/Running-the-CLI.md) | tutorial and reference | you have cloned the repository and want the CLI working |
+| [`tutorials/first-gate.md`](tutorials/first-gate.md) | tutorial | you want to see a gate pass and fail in ten minutes, with no Docker or Bend install |
+| [`wiki/Running-the-CLI.md`](wiki/Running-the-CLI.md) | reference | you have cloned the repository and want the CLI working |
 | [`policy-proxy.md`](policy-proxy.md) | explanation | you want to know how an agent's egress is denied by default |
 | [`self-hosted-runner.md`](self-hosted-runner.md) | how-to | you are provisioning the tools runner that unskips the EDA gates |
 | [`offline-builds.md`](offline-builds.md) | how-to | you need to build an image with no network access |
