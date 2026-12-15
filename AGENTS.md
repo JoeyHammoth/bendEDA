@@ -72,6 +72,43 @@ a change must say so in its summary rather than imply the gates ran.
 - Do not merge, tag, publish a release or push to the wiki without the repository
   owner's approval; humans are release approvers and incident adjudicators here.
 
+## How a change lands
+
+The work moves in increments, and every increment is traceable from issue to board to
+pull request to merge. In order:
+
+1. **Issue first.** Anything larger than a typo gets an issue from
+   `.github/ISSUE_TEMPLATE/`, stating the claim the repository can make afterwards.
+2. **One branch per issue**, named `<type>/<short-slug>` (`feat/`, `docs/`, `fix/`,
+   `chore/`), cut from `main`. When the work depends on an unmerged pull request,
+   cut from that branch and name the base in the pull request; GitHub retargets it
+   when the base merges. Never commit to `main`.
+3. **Small signed-off commits** on the branch; the `dco` check enforces the sign-off.
+   The subject says what changed and why in one line, the body says what was measured
+   and what was not.
+4. **One pull request per branch**, filled from `.github/PULL_REQUEST_TEMPLATE.md`:
+   the summary, the claim, the evidence, the checklist, the merge danger.
+5. **The board moves with the work.** Both the issue and the pull request live on the
+   [bendEDA project](https://github.com/users/JoeyHammoth/projects/8): Status `Todo`
+   when opened, `In Progress` when work starts, `Done` when the pull request merges.
+   An item that is not on the board is not in flight, and a pull request whose
+   Status stayed `Todo` was never worked on.
+6. **Squash-merge** only when the checks are green and the owner approves; delete
+   the branch.
+
+Two tokens in `.env` do this, and `.env` is gitignored: `personal_project_token_two`
+for the repository and `projects_token` for the board. Never print, echo or commit
+either one. The board is a user project (number 8), so the Actions job token cannot
+reach it; adding an item is a manual step through the API:
+
+```bash
+set -a; . ./.env; set +a
+GH_TOKEN="$personal_project_token_two" gh pr create --base main --fill --label "type: docs"
+GH_TOKEN="$personal_project_token_two" gh issue create --title "..." --body-file body.md
+# board: addProjectV2ItemById(projectId, contentId) then
+# updateProjectV2ItemFieldValue(..., fieldId = Status, optionId = Todo|In Progress|Done)
+```
+
 ## Documentation surfaces
 
 One fact, one home. When you change something, update the surface that owns it
@@ -99,3 +136,7 @@ board, and this file is the workshop manual. Do not copy content between them; l
 4. Docs are updated in the surface that owns the fact, including `site/theme.json`
    when the identity changes.
 5. The commit is signed off and scoped to one change.
+6. The work is tracked: an issue exists, the branch is pushed, the pull request
+   follows the template, and both the issue and the pull request are on the
+   [bendEDA project](https://github.com/users/JoeyHammoth/projects/8) with a Status
+   that matches reality.
