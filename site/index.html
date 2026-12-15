@@ -282,7 +282,8 @@ bendeda conformance trace tasks/seq/B1_fifo --inject-offset 1</code></pre>
           <pre id="clone"><code><span class="c"># 1. clone and install</span>
 git clone https://github.com/JoeyHammoth/bendEDA
 <span class="c">cd</span> bendEDA
-python -m venv .venv &amp;&amp; . .venv/bin/activate
+python -m venv .venv
+. .venv/bin/activate  <span class="c"># Windows: .venv\Scripts\activate</span>
 pip install -e ".[dev]"
 
 <span class="c"># 2. check the harness</span>

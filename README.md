@@ -59,7 +59,8 @@ Python 3.12 or newer, and nothing else to get the harness running.
 ```bash
 git clone https://github.com/JoeyHammoth/bendEDA
 cd bendEDA
-python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+python -m venv .venv
+. .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
