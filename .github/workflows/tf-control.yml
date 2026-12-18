@@ -99,7 +99,7 @@ jobs:
             .bend-cache/tf-reference.json .bend-cache/tf-mutant.json \
             --out .bend-cache/tf-comparison.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tf-controls
           path: |
