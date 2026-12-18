@@ -50,6 +50,9 @@ class TestNpmPackages(unittest.TestCase):
         for slug, (_, shim) in PACKAGES.items():
             with self.subTest(package=slug):
                 meta = json.loads((ROOT / "npm" / slug / "package.json").read_text(encoding="utf-8"))
+                # A leading ./ makes npm print an "invalid and removed" warning on publish.
+                for bin_name, bin_target in meta["bin"].items():
+                    self.assertFalse(bin_target.startswith("./"), f"{bin_name} starts with ./")
                 target = meta["bin"][next(iter(meta["bin"]))]
                 path = (ROOT / "npm" / slug / target).resolve()
                 self.assertTrue(path.is_file(), f"{path} is missing")

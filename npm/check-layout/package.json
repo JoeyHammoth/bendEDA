@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
-    "bendeda-check-layout": "./cli.mjs"
+    "bendeda-check-layout": "cli.mjs"
   },
   "files": [
     "index.mjs",
