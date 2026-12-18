@@ -144,6 +144,28 @@ jobs:
         # this adds no package.json and no npm install.
         run: node tools/check_layout.mjs
 
+  node-tools:
+    name: npm tools (node${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Unit tests for the published Node tools
+        # The three CLIs under npm/ are published as @bendeda/* packages. They use
+        # the built-in node:test runner and have no dependencies.
+        run: node --test npm/model-vectors/test/model-vectors.test.mjs npm/law-eval/test/law-eval.test.mjs npm/check-layout/test/check-layout.test.mjs
+      - name: Each package packs with its declared files only
+        run: |
+          for dir in npm/model-vectors npm/law-eval npm/check-layout; do
+            (cd "$dir" && npm pack --dry-run)
+          done
+
   vector-path:
     name: L1 vector path
     runs-on: ubuntu-latest

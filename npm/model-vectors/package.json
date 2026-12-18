@@ -1,0 +1,34 @@
+{
+  "name": "@bendeda/model-vectors",
+  "version": "0.0.1",
+  "description": "Drive a compiled Bend model with a deterministic stimulus plan and emit vectors.json",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "bendeda-model-vectors": "./cli.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "cli.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JoeyHammoth/bendEDA.git",
+    "directory": "npm/model-vectors"
+  },
+  "homepage": "https://github.com/JoeyHammoth/bendEDA/tree/main/npm/model-vectors#readme",
+  "bugs": {
+    "url": "https://github.com/JoeyHammoth/bendEDA/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

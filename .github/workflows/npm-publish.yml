@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+# Publish the @bendeda/* Node tools to the npm registry.
+#
+# Runs the Node tests first, then publishes each package whose version is not
+# yet on the registry. A published version is immutable, so a re-run skips
+# packages that already exist instead of failing. The token comes from the
+# repository secret NPM_TOKEN (publish rights for the bendeda organisation);
+# provenance uses GitHub's OIDC identity, which needs id-token: write.
+#
+# Triggered by a published GitHub release or manually from Actions ->
+# "npm publish" -> Run workflow. Bump the package version before publishing.
+name: npm publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: npm tools (node${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Unit tests for the Node tools
+        run: node --test npm/model-vectors/test/model-vectors.test.mjs npm/law-eval/test/law-eval.test.mjs npm/check-layout/test/check-layout.test.mjs
+      - name: Each package packs with its declared files only
+        run: |
+          for dir in npm/model-vectors npm/law-eval npm/check-layout; do
+            (cd "$dir" && npm pack --dry-run)
+          done
+
+  publish:
+    name: publish changed versions
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - name: Publish packages whose version is not on the registry
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          for dir in npm/model-vectors npm/law-eval npm/check-layout; do
+            name=$(node -p "JSON.parse(require('node:fs').readFileSync('$dir/package.json','utf8')).name")
+            version=$(node -p "JSON.parse(require('node:fs').readFileSync('$dir/package.json','utf8')).version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on the registry; skipping"
+              continue
+            fi
+            echo "publishing $name@$version"
+            (cd "$dir" && npm publish --access public --provenance)
+          done

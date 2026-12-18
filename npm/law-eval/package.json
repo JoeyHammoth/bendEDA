@@ -1,0 +1,34 @@
+{
+  "name": "@bendeda/law-eval",
+  "version": "0.0.1",
+  "description": "Evaluate a generated Bend translation-fidelity judge module over a stimulus plan",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "bendeda-law-eval": "./cli.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "cli.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JoeyHammoth/bendEDA.git",
+    "directory": "npm/law-eval"
+  },
+  "homepage": "https://github.com/JoeyHammoth/bendEDA/tree/main/npm/law-eval#readme",
+  "bugs": {
+    "url": "https://github.com/JoeyHammoth/bendEDA/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
