@@ -129,6 +129,8 @@ Every command below exists in the package. "Working" means it does something; "p
 
 The docs site carries [the same table, filterable](https://joeyhammoth.github.io/bendEDA/#cli), and `docs/README.md` records which surfaces to update when a command changes.
 
+The three Node tools that drive compiled Bend models, evaluate TF judge modules and check the site layout are also published on npm as `@bendeda/model-vectors`, `@bendeda/law-eval` and `@bendeda/check-layout`; see [npm/README.md](npm/README.md).
+
 ## Compatibility
 
 | Runtime | Supported | Notes |

@@ -6,6 +6,26 @@ Newest first. Every entry says what was decided, what it costs, and where the au
 
 ---
 
+## 2026-12-18 - the Node tools are published as @bendeda npm packages
+
+**Decided:** `tools/model_vectors.mjs`, `tools/law_eval.mjs` and
+`tools/check_layout.mjs` now import CLI implementations that ship as
+`@bendeda/model-vectors`, `@bendeda/law-eval` and `@bendeda/check-layout`
+under the `bendeda` npm org. `.github/workflows/npm-publish.yml` runs the tests
+and publishes any version not yet on the registry, on a published release or a
+manual dispatch, using the repository secret `NPM_TOKEN`. `check_layout` gains
+`--site <dir>` so it works outside this checkout.
+
+**Why:** the drivers for compiled Bend models and TF judge modules worked only
+inside a clone; a versioned CLI on the registry is usable without the
+repository, and the publish step is now tested and repeatable rather than manual.
+
+**Cost:** each tool has a repository shim in `tools/` beside its package under
+`npm/`; `tests/test_npm_packages.py` keeps the metadata and versions aligned
+with `pyproject.toml`. A published version cannot be overwritten, so a bad
+release is fixed by a new version. The `NPM_TOKEN` secret can publish to the
+`bendeda` scope and must be rotated if it leaks.
+
 ## 2026-12-14 - R14 and R15 become laws, and the exemption from yesterday goes
 
 **Decided:** `tasks/seq/B1_fifo/LAWS.bend` gains `fifo_f17_push_increments_count` (a
