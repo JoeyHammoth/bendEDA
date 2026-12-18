@@ -51,5 +51,5 @@ The unit tests cover the failure rules and argument handling without Chrome.
 ## Source
 
 The implementation is `npm/check-layout/` in the
-[bendEDA repository](https://github.com/JoeyHammoth/bendEDA/tree/main/npm/check-layout).
+[bendEDA repository](https://github.com/JoeyHammoth/bendEDA).
 Licence: Apache-2.0.

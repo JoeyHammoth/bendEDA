@@ -47,5 +47,5 @@ npm test
 ## Source
 
 The implementation is `npm/law-eval/` in the
-[bendEDA repository](https://github.com/JoeyHammoth/bendEDA/tree/main/npm/law-eval).
+[bendEDA repository](https://github.com/JoeyHammoth/bendEDA).
 Licence: Apache-2.0.

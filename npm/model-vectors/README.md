@@ -49,5 +49,5 @@ npm test
 ## Source
 
 The implementation is `npm/model-vectors/` in the
-[bendEDA repository](https://github.com/JoeyHammoth/bendEDA/tree/main/npm/model-vectors).
+[bendEDA repository](https://github.com/JoeyHammoth/bendEDA).
 Licence: Apache-2.0.
